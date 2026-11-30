@@ -26,6 +26,7 @@ struct SettingsView: View {
                         Text("± 16 %").tag(16.0)
                     }
                     Toggle("Am Trackende weiter", isOn: $model.settings.autoPlayNext)
+                        .tint(Theme.toggleTint)
                 } header: {
                     Text("Wiedergabe")
                 } footer: {
@@ -58,6 +59,25 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker(selection: $model.settings.waveformPalette) {
+                        ForEach(WaveformPalette.allCases) { palette in
+                            PaletteRow(palette: palette).tag(palette)
+                        }
+                    } label: {
+                        HStack {
+                            Text("Farben")
+                            Spacer()
+                            PaletteSwatches(palette: model.settings.waveformPalette)
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                } header: {
+                    Text("Wellenform")
+                } footer: {
+                    Text("Bass, Mitten und Höhen in eigenen Farben. Die vierte Farbe ist die LUFS-Linie.")
+                }
+
+                Section {
                     Picker("Ziel-Lautheit", selection: $model.settings.loudnessTarget) {
                         Text("−9 LUFS (Club)").tag(-9.0)
                         Text("−12 LUFS (Radio)").tag(-12.0)
@@ -65,6 +85,8 @@ struct SettingsView: View {
                         Text("−16 LUFS (Apple Music)").tag(-16.0)
                         Text("−23 LUFS (EBU R 128)").tag(-23.0)
                     }
+                    Toggle("LUFS-Verlauf in der Wellenform", isOn: $model.settings.showLoudnessCurve)
+                        .tint(Theme.toggleTint)
                 } header: {
                     Text("Lautheit")
                 } footer: {
@@ -138,5 +160,64 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+}
+
+/// Vier kleine Farbpunkte: Bass, Mitten, Höhen, LUFS-Linie.
+struct PaletteSwatches: View {
+    let palette: WaveformPalette
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach([palette.bass, palette.mid, palette.high], id: \.self) { color in
+                Capsule().fill(color).frame(width: 14, height: 14)
+            }
+            Capsule().fill(palette.curve).frame(width: 14, height: 3)
+        }
+    }
+}
+
+/// Zeile in der Farbauswahl: Name, Beschreibung und Mini-Wellenform.
+struct PaletteRow: View {
+    let palette: WaveformPalette
+    var body: some View {
+        HStack(spacing: 14) {
+            MiniWave(palette: palette)
+                .frame(width: 64, height: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(palette.label)
+                Text(palette.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Kleine Vorschau-Wellenform in den Farben des Schemas.
+struct MiniWave: View {
+    let palette: WaveformPalette
+    private let heights: [CGFloat] = [0.5, 0.9, 0.7, 1.0, 0.4, 0.85, 0.95, 0.6, 0.3, 0.8, 1.0, 0.75]
+
+    var body: some View {
+        Canvas { context, size in
+            let step = size.width / CGFloat(heights.count)
+            let mid = size.height / 2
+            for (i, h) in heights.enumerated() {
+                let x = CGFloat(i) * step
+                let w = step * 0.7
+                for (scale, color) in [(CGFloat(1.0), palette.bass), (CGFloat(0.6), palette.mid), (CGFloat(0.3), palette.high)] {
+                    let hh = h * mid * scale
+                    context.fill(Path(CGRect(x: x, y: mid - hh, width: w, height: hh * 2)), with: .color(color))
+                }
+            }
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: size.height * 0.35))
+            line.addCurve(to: CGPoint(x: size.width, y: size.height * 0.3),
+                          control1: CGPoint(x: size.width * 0.35, y: size.height * 0.15),
+                          control2: CGPoint(x: size.width * 0.65, y: size.height * 0.55))
+            context.stroke(line, with: .color(palette.curve), lineWidth: 1.5)
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 6))
     }
 }

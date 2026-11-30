@@ -1,19 +1,41 @@
 import AVFoundation
 import Accelerate
 
-/// Ergebnis der Lautheitsmessung.
-nonisolated struct LoudnessResult: Sendable {
+/// Ergebnis der Lautheitsmessung, wird pro Track zwischengespeichert.
+nonisolated struct LoudnessResult: Codable, Sendable {
     /// Integrierte Lautheit nach ITU-R BS.1770 / EBU R 128, in LUFS.
     var integratedLUFS: Double
     /// True Peak (4-fach überabgetastet), in dBTP.
     var truePeakDB: Double
+    /// Short-Term-Lautheit (3-s-Fenster) über die Laufzeit, in LUFS, gleichmäßig verteilt.
+    var shortTerm: [Float] = []
+    /// Höchster True Peak je Abschnitt (gleiche Einteilung wie `shortTerm`), in dBTP.
+    var peaks: [Float] = []
 }
 
 /// Lautheitsmessung nach ITU-R BS.1770-4 (EBU R 128):
 /// K-Filter -> Blöcke à 400 ms mit 75 % Überlappung -> absolutes Gate (-70 LUFS)
 /// -> relatives Gate (-10 LU) -> integrierte Lautheit.
-/// True Peak über 4-fache Überabtastung mit gefenstertem Sinc-Filter.
+/// Zusätzlich Short-Term-Lautheit (3 s) als Verlauf und True Peak je Abschnitt.
 nonisolated enum LoudnessAnalyzer {
+    /// Anzahl Punkte für Verlauf und Peak-Markierungen.
+    static let curvePoints = 600
+    static let version = 1
+
+    static func loadOrAnalyze(url: URL, cacheKey: String) throws -> LoudnessResult? {
+        let dir = URL.cachesDirectory.appending(path: "Loudness", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let cacheURL = dir.appending(path: "\(cacheKey)-v\(version).json")
+        if let data = try? Data(contentsOf: cacheURL),
+           let cached = try? JSONDecoder().decode(LoudnessResult.self, from: data) {
+            return cached
+        }
+        guard let result = try analyze(url: url) else { return nil }
+        if let data = try? JSONEncoder().encode(result) {
+            try? data.write(to: cacheURL, options: .atomic)
+        }
+        return result
+    }
 
     static func analyze(url: URL) throws -> LoudnessResult? {
         let file = try AVAudioFile(forReading: url)
@@ -23,90 +45,124 @@ nonisolated enum LoudnessAnalyzer {
         guard file.length > 0, channels > 0 else { return nil }
 
         // K-Filter: zwei Biquads (Höhenanhebung + Hochpass), Koeffizienten passend zur Samplerate
-        let coefficients = kWeightingCoefficients(sampleRate: sampleRate)
-        guard let setup = vDSP_biquad_CreateSetup(coefficients, 2) else { return nil }
+        guard let setup = vDSP_biquad_CreateSetup(kWeightingCoefficients(sampleRate: sampleRate), 2) else { return nil }
         defer { vDSP_biquad_DestroySetup(setup) }
-        var delays = [[Float]](repeating: [Float](repeating: 0, count: 2 * 2 + 2), count: channels)
+        var delays = [[Float]](repeating: [Float](repeating: 0, count: 6), count: channels)
 
-        // True-Peak-Interpolator
         let interpolator = TruePeakInterpolator(channels: channels)
 
-        // Teilblöcke à 100 ms: Summe der gefilterten Quadrate je Kanal
+        // Teilblöcke à 100 ms
         let subBlockFrames = max(1, Int((sampleRate * 0.1).rounded()))
-        var subBlockSums: [Double] = []          // Summe über alle Kanäle (Gewicht 1 für L/R/C)
+        var subBlockSums: [Double] = []
+        var subBlockPeaks: [Float] = []
         var currentSum = 0.0
+        var currentPeak: Float = 0
         var currentCount = 0
 
         let chunk: AVAudioFrameCount = 65_536
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else { return nil }
         var filtered = [Float](repeating: 0, count: Int(chunk))
-        var samplePeak: Float = 0
 
         while file.framePosition < file.length {
             try file.read(into: buffer, frameCount: chunk)
             let n = Int(buffer.frameLength)
             guard n > 0, let data = buffer.floatChannelData else { break }
 
-            // Pro Kanal filtern und True Peak messen
-            var squares = [Double](repeating: 0, count: n)
+            let len = vDSP_Length(n)
+            var squares = [Float](repeating: 0, count: n)
+            var framePeaks = [Float](repeating: 0, count: n)
             for c in 0..<channels {
                 let input = data[c]
-                var peak: Float = 0
-                vDSP_maxmgv(input, 1, &peak, vDSP_Length(n))
-                samplePeak = max(samplePeak, peak)
-                interpolator.process(input, count: n, channel: c)
+                // True Peak je Sample (Maximum aus Original und Zwischenwerten)
+                let tp = interpolator.process(input, count: n, channel: c)
+                framePeaks.withUnsafeMutableBufferPointer { fp in
+                    vDSP_vmax(fp.baseAddress!, 1, tp, 1, fp.baseAddress!, 1, len)
+                }
 
+                // K-Filter, quadrieren und gewichtet aufsummieren (alles vektorisiert)
+                var weight: Float = (channels > 3 && c >= 3) ? 1.41 : 1
                 filtered.withUnsafeMutableBufferPointer { out in
-                    vDSP_biquad(setup, &delays[c], input, 1, out.baseAddress!, 1, vDSP_Length(n))
-                    // Kanäle 4/5 (Surround) würden mit 1,41 gewichtet; für Stereo/Mono immer 1
-                    let weight: Double = (channels > 3 && c >= 3) ? 1.41 : 1
-                    for i in 0..<n {
-                        let v = Double(out[i])
-                        squares[i] += weight * v * v
+                    let o = out.baseAddress!
+                    vDSP_biquad(setup, &delays[c], input, 1, o, 1, len)
+                    vDSP_vsq(o, 1, o, 1, len)
+                    squares.withUnsafeMutableBufferPointer { sq in
+                        let s = sq.baseAddress!
+                        vDSP_vsma(o, 1, &weight, s, 1, s, 1, len)
                     }
                 }
             }
 
-            // In 100-ms-Teilblöcke aufsummieren
             var i = 0
             while i < n {
                 let take = min(subBlockFrames - currentCount, n - i)
-                for j in i..<(i + take) { currentSum += squares[j] }
+                var segSum: Float = 0
+                var segPeak: Float = 0
+                squares.withUnsafeBufferPointer { vDSP_sve($0.baseAddress! + i, 1, &segSum, vDSP_Length(take)) }
+                framePeaks.withUnsafeBufferPointer { vDSP_maxv($0.baseAddress! + i, 1, &segPeak, vDSP_Length(take)) }
+                currentSum += Double(segSum)
+                currentPeak = max(currentPeak, segPeak)
                 currentCount += take
                 i += take
                 if currentCount == subBlockFrames {
                     subBlockSums.append(currentSum)
+                    subBlockPeaks.append(currentPeak)
                     currentSum = 0
+                    currentPeak = 0
                     currentCount = 0
                 }
             }
         }
 
-        // Blöcke à 400 ms = 4 Teilblöcke, Schrittweite 100 ms
         guard subBlockSums.count >= 4 else { return nil }
-        let blockFrames = Double(subBlockFrames * 4)
+        let subFrames = Double(subBlockFrames)
+
+        func lufs(_ power: Double) -> Double { power > 0 ? -0.691 + 10 * log10(power) : -120 }
+
+        // Integrierte Lautheit: Blöcke à 400 ms (4 Teilblöcke), Schritt 100 ms
         var blockPowers: [Double] = []
         blockPowers.reserveCapacity(subBlockSums.count - 3)
         for k in 0...(subBlockSums.count - 4) {
             let sum = subBlockSums[k] + subBlockSums[k + 1] + subBlockSums[k + 2] + subBlockSums[k + 3]
-            blockPowers.append(sum / blockFrames)
+            blockPowers.append(sum / (subFrames * 4))
+        }
+        let absGated = blockPowers.filter { lufs($0) > -70 }
+        var integrated = -70.0
+        if !absGated.isEmpty {
+            let relativeThreshold = lufs(absGated.reduce(0, +) / Double(absGated.count)) - 10
+            let relGated = absGated.filter { lufs($0) > relativeThreshold }
+            if !relGated.isEmpty { integrated = lufs(relGated.reduce(0, +) / Double(relGated.count)) }
         }
 
-        func lufs(_ power: Double) -> Double { -0.691 + 10 * log10(power) }
-
-        // Absolutes Gate
-        let absGated = blockPowers.filter { $0 > 0 && lufs($0) > -70 }
-        guard !absGated.isEmpty else {
-            return LoudnessResult(integratedLUFS: -70, truePeakDB: toDB(max(samplePeak, interpolator.peak)))
+        // Short-Term-Lautheit: gleitendes 3-s-Fenster (30 Teilblöcke)
+        let window = 30
+        var shortTermFull = [Float](repeating: -70, count: subBlockSums.count)
+        var running = 0.0
+        for k in 0..<subBlockSums.count {
+            running += subBlockSums[k]
+            if k >= window { running -= subBlockSums[k - window] }
+            let blocks = Double(min(k + 1, window))
+            shortTermFull[k] = Float(max(-70, lufs(running / (subFrames * blocks))))
         }
-        // Relatives Gate
-        let relativeThreshold = lufs(absGated.reduce(0, +) / Double(absGated.count)) - 10
-        let relGated = absGated.filter { lufs($0) > relativeThreshold }
-        let integrated = relGated.isEmpty ? -70 : lufs(relGated.reduce(0, +) / Double(relGated.count))
 
+        // Auf feste Punktzahl verdichten: Lautheit gemittelt, Peaks als Maximum
+        let points = min(curvePoints, subBlockSums.count)
+        var shortTerm = [Float](repeating: -70, count: points)
+        var peaksDB = [Float](repeating: -120, count: points)
+        for p in 0..<points {
+            let start = p * subBlockSums.count / points
+            let end = max(start + 1, (p + 1) * subBlockSums.count / points)
+            let slice = shortTermFull[start..<end]
+            shortTerm[p] = slice.reduce(0, +) / Float(slice.count)
+            let peak = subBlockPeaks[start..<end].max() ?? 0
+            peaksDB[p] = Float(toDB(peak))
+        }
+
+        let overallPeak = subBlockPeaks.max() ?? 0
         return LoudnessResult(
             integratedLUFS: integrated,
-            truePeakDB: toDB(max(samplePeak, interpolator.peak))
+            truePeakDB: toDB(overallPeak),
+            shortTerm: shortTerm,
+            peaks: peaksDB
         )
     }
 
@@ -142,9 +198,8 @@ nonisolated enum LoudnessAnalyzer {
 nonisolated final class TruePeakInterpolator {
     private let factor = 4
     private let tapsPerPhase = 12
-    private var phases: [[Float]] = []        // je Phase umgekehrte Koeffizienten (für vDSP_conv als Korrelation)
-    private var history: [[Float]]            // letzte (taps-1) Samples je Kanal
-    private(set) var peak: Float = 0
+    private var phases: [[Float]] = []
+    private var history: [[Float]]
 
     init(channels: Int) {
         let length = factor * tapsPerPhase
@@ -154,7 +209,6 @@ nonisolated final class TruePeakInterpolator {
         for n in 0..<length {
             let x = (Double(n) - center) / Double(factor)
             let sinc = x == 0 ? 1 : sin(Double.pi * x) / (Double.pi * x)
-            // Blackman-Fenster
             let w = 0.42 - 0.5 * cos(2 * Double.pi * Double(n) / Double(length - 1))
                 + 0.08 * cos(4 * Double.pi * Double(n) / Double(length - 1))
             h[n] = sinc * w
@@ -168,10 +222,12 @@ nonisolated final class TruePeakInterpolator {
         history = [[Float]](repeating: [Float](repeating: 0, count: tapsPerPhase - 1), count: channels)
     }
 
-    func process(_ input: UnsafePointer<Float>, count n: Int, channel c: Int) {
-        guard n > 0 else { return }
+    /// Gibt je Sample den höchsten Betrag aus allen Zwischenwerten zurück.
+    func process(_ input: UnsafePointer<Float>, count n: Int, channel c: Int) -> [Float] {
+        guard n > 0 else { return [] }
         let padded = history[c] + Array(UnsafeBufferPointer(start: input, count: n))
         var output = [Float](repeating: 0, count: n)
+        var result = [Float](repeating: 0, count: n)
         for phase in phases {
             padded.withUnsafeBufferPointer { src in
                 phase.withUnsafeBufferPointer { filter in
@@ -179,10 +235,15 @@ nonisolated final class TruePeakInterpolator {
                               vDSP_Length(n), vDSP_Length(tapsPerPhase))
                 }
             }
-            var m: Float = 0
-            vDSP_maxmgv(output, 1, &m, vDSP_Length(n))
-            peak = max(peak, m)
+            result.withUnsafeMutableBufferPointer { r in
+                vDSP_vmaxmg(r.baseAddress!, 1, output, 1, r.baseAddress!, 1, vDSP_Length(n))
+            }
+        }
+        // Original-Samples ebenfalls berücksichtigen (Sample-Peak als Untergrenze)
+        result.withUnsafeMutableBufferPointer { r in
+            vDSP_vmaxmg(r.baseAddress!, 1, input, 1, r.baseAddress!, 1, vDSP_Length(n))
         }
         history[c] = Array(padded.suffix(tapsPerPhase - 1))
+        return result
     }
 }

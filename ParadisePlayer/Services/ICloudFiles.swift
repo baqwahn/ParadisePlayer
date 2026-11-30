@@ -96,6 +96,25 @@ nonisolated enum ICloudFiles {
         throw FileAccessError.downloadTimeout
     }
 
+    /// Kopiert den Track in einen lokalen Zwischenordner, damit die Wiedergabe nicht von
+    /// iCloud-Zugriffen gestört wird (Synchronisation, Foto-Upload nach Screenshots usw.).
+    /// Es wird immer nur die Kopie des aktuellen Tracks behalten.
+    static func localPlaybackCopy(of url: URL) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "Playback", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: dir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let destination = dir.appending(path: UUID().uuidString).appendingPathExtension(url.pathExtension)
+
+        var coordError: NSError?
+        var copyError: Error?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordError) { src in
+            do { try FileManager.default.copyItem(at: src, to: destination) } catch { copyError = error }
+        }
+        if let coordError { throw coordError }
+        if let copyError { throw copyError }
+        return destination
+    }
+
     /// Stößt den Download an, ohne zu warten (für die nächsten Tracks in der Liste).
     static func prefetch(_ urls: [URL]) {
         for url in urls where !isLocallyAvailable(url) {

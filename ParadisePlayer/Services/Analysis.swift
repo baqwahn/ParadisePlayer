@@ -10,13 +10,19 @@ nonisolated struct Waveform: Codable, Sendable {
     var peaks: [Float]
     /// RMS pro Abschnitt, 0...1, für die "Dichte" der Wellenform.
     var rms: [Float]
+    /// RMS je Frequenzband (Bass < 200 Hz, Mitten, Höhen > 2,5 kHz), 0...1.
+    var low: [Float]? = nil
+    var mid: [Float]? = nil
+    var high: [Float]? = nil
 }
 
 nonisolated enum WaveformGenerator {
-    static let bucketCount = 1_000
+    static let bucketCount = 2_000
+    /// Erhöhen, wenn sich das Format ändert, damit alte Caches neu berechnet werden.
+    static let version = 2
 
     static func cacheKey(id: String, size: Int64?) -> String {
-        let digest = SHA256.hash(data: Data("\(id)|\(size ?? 0)".utf8))
+        let digest = SHA256.hash(data: Data("\(id)|\(size ?? 0)|v\(version)".utf8))
         return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -40,17 +46,37 @@ nonisolated enum WaveformGenerator {
         let file = try AVAudioFile(forReading: url)
         let total = file.length
         let buckets = bucketCount
-        guard total > 0 else { return Waveform(peaks: [], rms: []) }
+        let empty = Waveform(peaks: [], rms: [])
+        guard total > 0 else { return empty }
 
+        let format = file.processingFormat
+        let sampleRate = format.sampleRate
         let framesPerBucket = max(1, Double(total) / Double(buckets))
         let chunk: AVAudioFrameCount = 65_536
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk) else {
-            return Waveform(peaks: [], rms: [])
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else { return empty }
+        let channels = Int(format.channelCount)
+
+        // Bandfilter auf dem Mono-Signal: Tiefpass 200 Hz und Hochpass 2,5 kHz, je 4. Ordnung
+        let lowCoeffs = biquad(.lowPass, frequency: 200, sampleRate: sampleRate)
+        let highCoeffs = biquad(.highPass, frequency: 2_500, sampleRate: sampleRate)
+        guard let lowSetup = vDSP_biquad_CreateSetup(lowCoeffs + lowCoeffs, 2),
+              let highSetup = vDSP_biquad_CreateSetup(highCoeffs + highCoeffs, 2) else { return empty }
+        defer {
+            vDSP_biquad_DestroySetup(lowSetup)
+            vDSP_biquad_DestroySetup(highSetup)
         }
-        let channels = Int(file.processingFormat.channelCount)
+        var lowDelay = [Float](repeating: 0, count: 6)
+        var highDelay = [Float](repeating: 0, count: 6)
+
+        var mono = [Float](repeating: 0, count: Int(chunk))
+        var lowSig = [Float](repeating: 0, count: Int(chunk))
+        var highSig = [Float](repeating: 0, count: Int(chunk))
 
         var peaks = [Float](repeating: 0, count: buckets)
         var sumSquares = [Float](repeating: 0, count: buckets)
+        var lowSquares = [Float](repeating: 0, count: buckets)
+        var highSquares = [Float](repeating: 0, count: buckets)
+        var monoSquares = [Float](repeating: 0, count: buckets)
         var counts = [Int](repeating: 0, count: buckets)
         var position: AVAudioFramePosition = 0
 
@@ -58,6 +84,19 @@ nonisolated enum WaveformGenerator {
             try file.read(into: buffer, frameCount: chunk)
             let n = Int(buffer.frameLength)
             guard n > 0, let data = buffer.floatChannelData else { break }
+
+            // Mono-Mix und Bandsignale für den ganzen Block
+            mono.withUnsafeMutableBufferPointer { m in
+                guard let out = m.baseAddress else { return }
+                out.update(from: data[0], count: n)
+                if channels > 1 {
+                    for c in 1..<channels { vDSP_vadd(out, 1, data[c], 1, out, 1, vDSP_Length(n)) }
+                    var scale = 1 / Float(channels)
+                    vDSP_vsmul(out, 1, &scale, out, 1, vDSP_Length(n))
+                }
+            }
+            vDSP_biquad(lowSetup, &lowDelay, mono, 1, &lowSig, 1, vDSP_Length(n))
+            vDSP_biquad(highSetup, &highDelay, mono, 1, &highSig, 1, vDSP_Length(n))
 
             var i = 0
             while i < n {
@@ -70,23 +109,63 @@ nonisolated enum WaveformGenerator {
                     let bucketEnd = AVAudioFramePosition(Double(bucket + 1) * framesPerBucket)
                     length = max(1, min(n - i, Int(bucketEnd - globalFrame)))
                 }
+                let len = vDSP_Length(length)
                 for c in 0..<channels {
                     let p = data[c] + i
                     var peak: Float = 0
                     var squares: Float = 0
-                    vDSP_maxmgv(p, 1, &peak, vDSP_Length(length))
-                    vDSP_svesq(p, 1, &squares, vDSP_Length(length))
+                    vDSP_maxmgv(p, 1, &peak, len)
+                    vDSP_svesq(p, 1, &squares, len)
                     peaks[bucket] = max(peaks[bucket], peak)
                     sumSquares[bucket] += squares / Float(channels)
                 }
+                var s: Float = 0
+                mono.withUnsafeBufferPointer { vDSP_svesq($0.baseAddress! + i, 1, &s, len) }
+                monoSquares[bucket] += s
+                lowSig.withUnsafeBufferPointer { vDSP_svesq($0.baseAddress! + i, 1, &s, len) }
+                lowSquares[bucket] += s
+                highSig.withUnsafeBufferPointer { vDSP_svesq($0.baseAddress! + i, 1, &s, len) }
+                highSquares[bucket] += s
                 counts[bucket] += length
                 i += length
             }
             position += AVAudioFramePosition(n)
         }
 
-        let rms = (0..<buckets).map { counts[$0] > 0 ? sqrt(sumSquares[$0] / Float(counts[$0])) : 0 }
-        return Waveform(peaks: peaks.map { min($0, 1) }, rms: rms.map { min($0, 1) })
+        func rms(_ squares: [Float]) -> [Float] {
+            (0..<buckets).map { counts[$0] > 0 ? min(1, sqrt(squares[$0] / Float(counts[$0]))) : 0 }
+        }
+        let low = rms(lowSquares)
+        let high = rms(highSquares)
+        let monoRMS = rms(monoSquares)
+        // Mitten = was nach Abzug von Bass und Höhen an Energie übrig bleibt
+        let mid = (0..<buckets).map { b in
+            sqrt(max(0, monoRMS[b] * monoRMS[b] - low[b] * low[b] - high[b] * high[b]))
+        }
+
+        return Waveform(
+            peaks: peaks.map { min($0, 1) },
+            rms: rms(sumSquares),
+            low: low, mid: mid, high: high
+        )
+    }
+
+    private enum FilterType { case lowPass, highPass }
+
+    /// Biquad-Koeffizienten (b0, b1, b2, a1, a2) nach RBJ-Cookbook, Q = 0,707.
+    private static func biquad(_ type: FilterType, frequency: Double, sampleRate: Double) -> [Double] {
+        let w0 = 2 * Double.pi * frequency / sampleRate
+        let alpha = sin(w0) / (2 * 0.7071)
+        let cosw = cos(w0)
+        let a0 = 1 + alpha
+        switch type {
+        case .lowPass:
+            let b1 = (1 - cosw) / a0
+            return [b1 / 2, b1, b1 / 2, -2 * cosw / a0, (1 - alpha) / a0]
+        case .highPass:
+            let b1 = -(1 + cosw) / a0
+            return [-b1 / 2, b1, -b1 / 2, -2 * cosw / a0, (1 - alpha) / a0]
+        }
     }
 }
 

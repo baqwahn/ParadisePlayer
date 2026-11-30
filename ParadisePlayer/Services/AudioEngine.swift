@@ -227,9 +227,22 @@ final class AudioEngine {
     private func configureSession() {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default)
-        // Aktivieren im Hintergrund, damit die Oberfläche nicht blockiert
-        Task.detached(priority: .userInitiated) {
+        // Aktiviert wird erst vor dem ersten Laden, siehe activateSessionIfNeeded()
+    }
+
+    @ObservationIgnored private var sessionActive = false
+
+    /// Aktiviert die Audiositzung im Hintergrund und wartet darauf, bevor die Engine startet.
+    /// So stellt iOS die Ausgabe nicht mitten im Abspielen um (das hat geknackt).
+    func activateSessionIfNeeded() async {
+        guard !sessionActive else { return }
+        await Task.detached(priority: .userInitiated) {
             try? AVAudioSession.sharedInstance().setActive(true)
+        }.value
+        sessionActive = true
+        // Engine mit dem nun gültigen Ausgabeformat neu starten
+        if engine.isRunning {
+            engine.stop()
         }
     }
 

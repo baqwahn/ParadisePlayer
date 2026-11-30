@@ -12,6 +12,8 @@ final class AppModel {
     var tracks: [Track] = []
     var currentID: Track.ID?
     var waveform: Waveform?
+    /// Lautheitsverlauf und Peak-Positionen des aktuellen Tracks.
+    var loudnessCurve: LoudnessResult?
     var loadState: LoadState = .idle
     var isScanning = false
     var errorMessage: String?
@@ -122,6 +124,7 @@ final class AppModel {
             tracks = []
             currentID = nil
             waveform = nil
+            loudnessCurve = nil
             loadState = .idle
             Task { await reload() }
         } catch {
@@ -153,6 +156,7 @@ final class AppModel {
         engine.unload()
         currentID = track.id
         waveform = nil
+        loudnessCurve = nil
         loadState = track.isDownloaded ? .loading : .downloading
 
         let url = track.url
@@ -163,12 +167,20 @@ final class AppModel {
                 try Task.checkCancellation()
                 markDownloaded(id)
                 loadState = .loading
-                try engine.load(url: url)
+                await engine.activateSessionIfNeeded()
+                // Lokale Kopie abspielen (unabhängig von iCloud), bei Fehler direkt vom Original
+                let playURL = (try? await Task.detached(priority: .userInitiated) {
+                    try ICloudFiles.localPlaybackCopy(of: url)
+                }.value) ?? url
+                try Task.checkCancellation()
+                try engine.load(url: playURL)
                 engine.seek(to: startTime(duration: engine.duration))
                 if autoplay { engine.play() }
                 loadState = .ready
                 prefetch(after: id)
-                await analyze(id: id, url: url)
+                // Analysen erst starten, wenn die Wiedergabe stabil läuft
+                try await Task.sleep(for: .seconds(1.5))
+                await analyze(id: id, url: playURL)
             } catch is CancellationError {
                 // Track wurde gewechselt
             } catch {
@@ -252,6 +264,7 @@ final class AppModel {
             if isCurrent {
                 currentID = nil
                 waveform = nil
+                loudnessCurve = nil
                 loadState = .idle
                 if let following { select(following) }
             }
@@ -287,6 +300,7 @@ final class AppModel {
                 engine.unload()
                 currentID = nil
                 waveform = nil
+                loudnessCurve = nil
                 loadState = .idle
             }
             do {
@@ -370,26 +384,27 @@ final class AppModel {
         }
 
         let key = WaveformGenerator.cacheKey(id: id, size: tracks.first { $0.id == id }?.fileSize)
-        let generated: Waveform? = await Task.detached(priority: .userInitiated) {
+        let generated: Waveform? = await Task.detached(priority: .utility) {
             try? WaveformGenerator.loadOrGenerate(url: url, cacheKey: key)
         }.value
         if currentID == id { waveform = generated }
 
-        if store.info(id).lufs == nil {
-            let loudness: LoudnessResult? = await Task.detached(priority: .utility) {
-                try? LoudnessAnalyzer.analyze(url: url)
-            }.value
-            if let loudness {
-                store.update(id) {
-                    $0.lufs = loudness.integratedLUFS
-                    $0.truePeak = loudness.truePeakDB
-                }
+        // Lautheit inkl. Verlauf: aus dem Cache oder neu messen
+        guard currentID == id else { return }
+        let loudness: LoudnessResult? = await Task.detached(priority: .background) {
+            try? LoudnessAnalyzer.loadOrAnalyze(url: url, cacheKey: key)
+        }.value
+        if let loudness {
+            store.update(id) {
+                $0.lufs = loudness.integratedLUFS
+                $0.truePeak = loudness.truePeakDB
             }
+            if currentID == id { loudnessCurve = loudness }
         }
 
         if store.info(id).bpm == nil {
             let minBPM = settings.minBPM
-            let bpm: Double? = await Task.detached(priority: .utility) {
+            let bpm: Double? = await Task.detached(priority: .background) {
                 try? BPMDetector.detect(url: url, minBPM: minBPM)
             }.value
             if let bpm {

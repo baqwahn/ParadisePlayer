@@ -15,7 +15,11 @@ struct PlayerView: View {
                 statusText: statusText,
                 isBusy: isBusy,
                 currentTime: { model.engine.currentTime },
-                onSeek: { model.engine.seek(to: $0) }
+                onSeek: { model.engine.seek(to: $0) },
+                loudness: model.loudnessCurve,
+                showLoudness: model.settings.showLoudnessCurve,
+                target: model.settings.loudnessTarget,
+                palette: model.settings.waveformPalette
             )
 
             timeRow
@@ -49,31 +53,30 @@ struct PlayerView: View {
     // MARK: Kopf
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("NOW CHECKING")
-                    .font(.caption.weight(.semibold))
-                    .tracking(1.2)
-                    .foregroundStyle(Theme.textSecondary)
-                Text(model.currentTrack.map { model.title(for: $0) } ?? "Kein Track gewählt")
-                    .font(Theme.title(26))
-                    .tracking(-0.6)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(2)
-                if let track = model.currentTrack, let artist = model.artist(for: track) {
-                    Text(artist)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textBody)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
+            // Titel über die volle Breite, bis zu zwei Zeilen, bei Bedarf etwas kleiner
+            Text(model.currentTrack.map { model.title(for: $0) } ?? "Kein Track gewählt")
+                .font(Theme.title(24))
+                .tracking(-0.5)
+                .foregroundStyle(Theme.text)
+                .lineLimit(2)
+                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: false, vertical: true)
+
+            // Interpret links, BPM und Tonart rechts
+            HStack(alignment: .center, spacing: 10) {
+                Text(model.currentTrack.flatMap { model.artist(for: $0) } ?? " ")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textBody)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 8)
                 bpmBadge
                 if let key = model.currentInfo?.camelot {
                     CamelotBadge(key: key)
                 }
             }
+            .frame(minHeight: 30)
         }
     }
 
@@ -104,13 +107,14 @@ struct PlayerView: View {
         }
     }
 
+    /// Kompakte BPM-Anzeige für die Kopfzeile, z. B. "122.0 BPM · TAG".
     @ViewBuilder
     private var bpmBadge: some View {
         if let bpm = model.currentInfo?.bpm {
             let pitched = bpm * (1 + model.engine.pitchPercent / 100)
-            VStack(alignment: .trailing, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(String(format: "%.1f", pitched))
-                    .font(Theme.title(30))
+                    .font(Theme.title(22))
                     .monospacedDigit()
                     .foregroundStyle(Theme.text)
                 Text(model.currentInfo?.bpmFromTag == true ? "BPM · TAG" : "BPM · ANALYSE")
@@ -118,9 +122,11 @@ struct PlayerView: View {
                     .tracking(0.8)
                     .foregroundStyle(Theme.textSecondary)
             }
+            .lineLimit(1)
+            .fixedSize()
         } else if model.currentTrack != nil {
             Text("BPM …")
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
         }
     }

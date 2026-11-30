@@ -20,7 +20,15 @@ enum Theme {
     static let neonPink = Color(hex: 0xF0287A)
     static let violet = Color(hex: 0x7646DD)
     static let cyan = Color(hex: 0x2096C9)
+    /// Wellenform-Bänder (warmer Neon-Verlauf wie im Logo)
+    static let waveBass = Color(hex: 0xC2185B)   // Tiefrot/Magenta
+    static let waveMid = Color(hex: 0xFF7A1A)    // Orange
+    static let waveHigh = Color(hex: 0xFFD23F)   // Gelb
+    /// Farbe für den LUFS-Verlauf in der Wellenform.
+    static let loudness = Color(hex: 0x4FD1F5)
     static let danger = Color(hex: 0xD91842)
+    /// Schalter (Toggles): etwas gedämpftes Pink, gut erkennbar auf dunklem Grund.
+    static let toggleTint = Color(hex: 0xD6367A)
     static let star = Color(hex: 0xFFC23D)
 
     /// Verlauf aus dem Logo, für Wellenform und Akzente.
@@ -115,4 +123,11 @@ nonisolated enum TimeFormat {
         let s = Int(t)
         return String(format: "%d:%02d", s / 60, s % 60)
     }
+}
+
+extension WaveformPalette {
+    var bass: Color { Color(hex: hex.bass) }
+    var mid: Color { Color(hex: hex.mid) }
+    var high: Color { Color(hex: hex.high) }
+    var curve: Color { Color(hex: hex.curve) }
 }

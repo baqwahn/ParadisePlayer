@@ -14,7 +14,7 @@ struct EQView: View {
                 Spacer()
                 Toggle("", isOn: $engine.eqEnabled)
                     .labelsHidden()
-                    .tint(Theme.neonPink)
+                    .tint(Theme.toggleTint)
             }
 
             ForEach(AudioEngine.eqBandNames.indices, id: \.self) { i in

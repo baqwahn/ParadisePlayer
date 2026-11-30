@@ -61,6 +61,43 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
     var isHearted: Bool { rating >= 4 }
 }
 
+/// Farbschema der Wellenform: Bass, Mitten, Höhen und LUFS-Linie (als Hex-Werte).
+nonisolated enum WaveformPalette: String, Codable, CaseIterable, Identifiable, Sendable {
+    case sunset, classic, neonNight, ocean, mono
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .sunset: "Sunset"
+        case .classic: "Classic"
+        case .neonNight: "Neon Night"
+        case .ocean: "Ocean"
+        case .mono: "Mono"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .sunset: "Magenta, Orange, Gelb"
+        case .classic: "Blau, Orange, Weiß (Rekordbox-Stil)"
+        case .neonNight: "Violett, Pink, Orange"
+        case .ocean: "Petrol, Pink, Weiß"
+        case .mono: "Grau- und Cremetöne"
+        }
+    }
+
+    /// (Bass, Mitten, Höhen, LUFS-Linie)
+    var hex: (bass: UInt32, mid: UInt32, high: UInt32, curve: UInt32) {
+        switch self {
+        case .sunset: (bass: 0xC2185B, mid: 0xFF7A1A, high: 0xFFD23F, curve: 0x4FD1F5)
+        case .classic: (bass: 0x2457FF, mid: 0xFF9A1F, high: 0xF2EFE4, curve: 0xFFE14D)
+        case .neonNight: (bass: 0x7646DD, mid: 0xF0287A, high: 0xFF7A1A, curve: 0x4FD1F5)
+        case .ocean: (bass: 0x00897B, mid: 0xF0287A, high: 0xF2EFE4, curve: 0xFFD23F)
+        case .mono: (bass: 0x5E5A52, mid: 0xA9A396, high: 0xF2EFE4, curve: 0xF0287A)
+        }
+    }
+}
+
 /// Bewertungsart: fünf Sterne oder ein Herz (an/aus).
 /// Intern wird immer `rating` 0–5 gespeichert, Herz an = 5, Herz aus = 0.
 nonisolated enum RatingStyle: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -95,11 +132,14 @@ nonisolated struct AppSettings: Codable, Sendable {
     var ratingStyle: RatingStyle = .stars
     /// Ziel-Lautheit in LUFS, daraus wird die nötige Korrektur berechnet.
     var loudnessTarget: Double = -14
+    /// LUFS-Verlauf und Peak-Markierungen in der Wellenform anzeigen.
+    var showLoudnessCurve = true
+    var waveformPalette: WaveformPalette = .sunset
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette
     }
 
     init(from decoder: Decoder) throws {
@@ -112,6 +152,8 @@ nonisolated struct AppSettings: Codable, Sendable {
         autoPlayNext = try c.decodeIfPresent(Bool.self, forKey: .autoPlayNext) ?? d.autoPlayNext
         ratingStyle = try c.decodeIfPresent(RatingStyle.self, forKey: .ratingStyle) ?? d.ratingStyle
         loudnessTarget = try c.decodeIfPresent(Double.self, forKey: .loudnessTarget) ?? d.loudnessTarget
+        showLoudnessCurve = try c.decodeIfPresent(Bool.self, forKey: .showLoudnessCurve) ?? d.showLoudnessCurve
+        waveformPalette = try c.decodeIfPresent(WaveformPalette.self, forKey: .waveformPalette) ?? d.waveformPalette
     }
 
     static let defaultsKey = "appSettings"
