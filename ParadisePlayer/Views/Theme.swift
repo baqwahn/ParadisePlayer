@@ -89,12 +89,14 @@ extension View {
 struct CircleIconButtonStyle: ButtonStyle {
     var size: CGFloat = 48
     var filled = false
+    /// Füllfarbe im gefüllten Zustand (Standard: Creme)
+    var fillColor: Color = Theme.text
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: size * 0.38, weight: .semibold))
             .foregroundStyle(filled ? Theme.background : Theme.text)
             .frame(width: size, height: size)
-            .background(Circle().fill(filled ? Theme.text : Theme.surfaceRaised))
+            .background(Circle().fill(filled ? fillColor : Theme.surfaceRaised))
             .overlay(Circle().strokeBorder(filled ? .clear : Theme.border, lineWidth: 1))
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)

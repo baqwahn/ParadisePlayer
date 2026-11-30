@@ -91,8 +91,34 @@ final class AudioEngine {
             onTrackFinished?()
             return
         }
-        player.play()
         isPlaying = true
+
+        // Wurde die Engine gerade erst gestartet (Kaltstart), kurz warten,
+        // bis die Audio-Ausgabe stabil läuft, und dann weich einblenden.
+        let sinceStart = engineStartTime.map { ContinuousClock.now - $0 } ?? .seconds(10)
+        let coldStart = sinceStart < .milliseconds(600)
+        let gen = generation
+        fadeTask?.cancel()
+        engine.mainMixerNode.outputVolume = 0
+        fadeTask = Task { [weak self] in
+            if coldStart {
+                try? await Task.sleep(for: .milliseconds(600) - sinceStart)
+            }
+            guard let self, !Task.isCancelled, self.generation == gen, self.isPlaying else { return }
+            self.player.play()
+            await self.fadeIn(milliseconds: coldStart ? 300 : 40)
+        }
+    }
+
+    /// Blendet die Lautstärke von 0 auf 1 ein (verhindert Knacken beim Start und beim Springen).
+    private func fadeIn(milliseconds: Int) async {
+        let steps = max(1, milliseconds / 10)
+        for step in 1...steps {
+            try? await Task.sleep(for: .milliseconds(10))
+            if Task.isCancelled { return }
+            engine.mainMixerNode.outputVolume = Float(step) / Float(steps)
+        }
+        engine.mainMixerNode.outputVolume = 1
     }
 
     func pause() {
@@ -165,6 +191,7 @@ final class AudioEngine {
 
     private func stopPlayer() {
         generation += 1
+        fadeTask?.cancel()
         player.stop()
         isPlaying = false
     }
@@ -173,6 +200,7 @@ final class AudioEngine {
         guard !engine.isRunning else { return }
         engine.prepare()
         try engine.start()
+        engineStartTime = .now
     }
 
     private func connectChain(format: AVAudioFormat) {
@@ -231,6 +259,8 @@ final class AudioEngine {
     }
 
     @ObservationIgnored private var sessionActive = false
+    @ObservationIgnored private var engineStartTime: ContinuousClock.Instant?
+    @ObservationIgnored private var fadeTask: Task<Void, Never>?
 
     /// Aktiviert die Audiositzung im Hintergrund und wartet darauf, bevor die Engine startet.
     /// So stellt iOS die Ausgabe nicht mitten im Abspielen um (das hat geknackt).

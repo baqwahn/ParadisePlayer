@@ -250,12 +250,20 @@ struct WaveformScrubber: View {
             context.fill(over, with: .color(Theme.danger))
         }
 
-        // Beschriftung rechts oben
+        // Beschriftung rechts oben, mit dunklem Hintergrund, damit sie auf der Kurve lesbar bleibt
         let label = String(format: "%.1f LUFS", loudness.integratedLUFS).replacingOccurrences(of: ".", with: ",")
-        let text = Text(label)
-            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-            .foregroundStyle(palette.curve)
-        context.draw(text, at: CGPoint(x: size.width - 8, y: max(top + 6, y(loudness.integratedLUFS) - 8)),
-                     anchor: .trailing)
+        let resolved = context.resolve(
+            Text(label)
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                .foregroundStyle(palette.curve)
+        )
+        let textSize = resolved.measure(in: size)
+        let labelY = y(loudness.integratedLUFS)
+        // Über der gestrichelten Linie, falls oben Platz ist, sonst darunter
+        let centerY = labelY - 10 > top ? labelY - 10 : labelY + 10
+        let box = CGRect(x: size.width - textSize.width - 18, y: centerY - textSize.height / 2 - 3,
+                         width: textSize.width + 10, height: textSize.height + 6)
+        context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(Theme.background.opacity(0.85)))
+        context.draw(resolved, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
     }
 }

@@ -190,54 +190,39 @@ struct PlayerView: View {
         @Bindable var engine = model.engine
         let range = model.settings.pitchRange
         let changed = abs(engine.pitchPercent) >= 0.05
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Text("TEMPO")
-                    .font(.caption.weight(.semibold))
-                    .tracking(1.2)
-                    .foregroundStyle(Theme.textSecondary)
-
-                Text(pitchInfo(percent: engine.pitchPercent, keyLock: engine.keyLock))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(changed && !engine.keyLock ? Theme.neonOrange : Theme.textSecondary)
-                    .lineLimit(1)
-                    .opacity(changed ? 1 : 0)
-
-                Spacer(minLength: 4)
-
-                Button { engine.keyLock.toggle() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: engine.keyLock ? "lock.fill" : "lock.open")
-                        Text("Key Lock")
-                    }
-                }
-                .buttonStyle(PillButtonStyle(
-                    tint: engine.keyLock ? Theme.neonPink : Theme.surfaceRaised,
-                    foreground: engine.keyLock ? Theme.background : Theme.text
-                ))
-                .sensoryFeedback(.selection, trigger: engine.keyLock)
-                .accessibilityLabel("Key Lock")
-                .accessibilityValue(engine.keyLock ? "an, Tonart bleibt gleich" : "aus, Tonhöhe ändert sich mit dem Tempo")
+        // Alles in einer Zeile: Key Lock, Regler, Wert (mit Halbton-Hinweis), Zurücksetzen
+        return HStack(spacing: 12) {
+            Button { engine.keyLock.toggle() } label: {
+                Image(systemName: engine.keyLock ? "lock.fill" : "lock.open")
+                    .foregroundStyle(engine.keyLock ? Theme.background : Theme.text)
             }
+            .buttonStyle(CircleIconButtonStyle(size: 40, filled: engine.keyLock, fillColor: Theme.neonPink))
+            .sensoryFeedback(.selection, trigger: engine.keyLock)
+            .accessibilityLabel("Key Lock")
+            .accessibilityValue(engine.keyLock ? "an, Tonart bleibt gleich" : "aus, Tonhöhe ändert sich mit dem Tempo")
 
-            HStack(spacing: 12) {
-                Slider(value: $engine.pitchPercent, in: -range...range, step: 0.1)
-                    .tint(Theme.neonPink)
-                    .accessibilityLabel("Tempo")
+            Slider(value: $engine.pitchPercent, in: -range...range, step: 0.1)
+                .tint(Theme.neonPink)
+                .accessibilityLabel("Tempo")
 
+            VStack(alignment: .trailing, spacing: 1) {
                 Text(Self.decimal(engine.pitchPercent, signed: true) + " %")
                     .font(.footnote.monospacedDigit().weight(.semibold))
                     .foregroundStyle(changed ? Theme.text : Theme.textSecondary)
-                    .frame(width: 58, alignment: .trailing)
-
-                Button("0") { engine.pitchPercent = 0 }
-                    .buttonStyle(PillButtonStyle())
-                    .accessibilityLabel("Tempo zurücksetzen")
+                Text(changed ? pitchInfo(percent: engine.pitchPercent, keyLock: engine.keyLock) : "Tempo")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(changed && !engine.keyLock ? Theme.neonOrange : Theme.textSecondary)
             }
+            .lineLimit(1)
+            .frame(width: 76, alignment: .trailing)
+
+            Button("0") { engine.pitchPercent = 0 }
+                .buttonStyle(CircleIconButtonStyle(size: 40))
+                .accessibilityLabel("Tempo zurücksetzen")
         }
     }
 
-    /// Kurzer Hinweis neben „TEMPO“: bei offenem Schloss die Tonhöhenverschiebung in Halbtönen.
+    /// Kurzer Hinweis unter dem Prozentwert: bei offenem Schloss die Tonhöhenverschiebung in Halbtönen.
     private func pitchInfo(percent: Double, keyLock: Bool) -> String {
         if keyLock { return "Tonart bleibt" }
         let semitones = 12 * log2(1 + percent / 100)
