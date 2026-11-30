@@ -31,11 +31,14 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
     var camelot: String?
     var rating = 0
     var tagsVersion = 0
+    /// Integrierte Lautheit (LUFS) und True Peak (dBTP), nil = noch nicht gemessen.
+    var lufs: Double?
+    var truePeak: Double?
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case title, artist, bpm, bpmFromTag, camelot, rating, tagsVersion
+        case title, artist, bpm, bpmFromTag, camelot, rating, tagsVersion, lufs, truePeak
     }
 
     init(from decoder: Decoder) throws {
@@ -47,7 +50,12 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
         camelot = try c.decodeIfPresent(String.self, forKey: .camelot)
         rating = try c.decodeIfPresent(Int.self, forKey: .rating) ?? 0
         tagsVersion = try c.decodeIfPresent(Int.self, forKey: .tagsVersion) ?? 0
+        lufs = try c.decodeIfPresent(Double.self, forKey: .lufs)
+        truePeak = try c.decodeIfPresent(Double.self, forKey: .truePeak)
     }
+
+    /// True Peak über -1 dBTP gilt als kritisch (Gefahr von Übersteuerung nach Codierung).
+    var isPeakCritical: Bool { (truePeak ?? -100) > -1 }
 
     /// Herz-Modus: ab 4 Sternen gilt ein Track als "mit Herz".
     var isHearted: Bool { rating >= 4 }
@@ -85,11 +93,13 @@ nonisolated struct AppSettings: Codable, Sendable {
     var startMode: StartMode = .beginning
     var autoPlayNext = true
     var ratingStyle: RatingStyle = .stars
+    /// Ziel-Lautheit in LUFS, daraus wird die nötige Korrektur berechnet.
+    var loudnessTarget: Double = -14
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget
     }
 
     init(from decoder: Decoder) throws {
@@ -101,6 +111,7 @@ nonisolated struct AppSettings: Codable, Sendable {
         startMode = try c.decodeIfPresent(StartMode.self, forKey: .startMode) ?? d.startMode
         autoPlayNext = try c.decodeIfPresent(Bool.self, forKey: .autoPlayNext) ?? d.autoPlayNext
         ratingStyle = try c.decodeIfPresent(RatingStyle.self, forKey: .ratingStyle) ?? d.ratingStyle
+        loudnessTarget = try c.decodeIfPresent(Double.self, forKey: .loudnessTarget) ?? d.loudnessTarget
     }
 
     static let defaultsKey = "appSettings"

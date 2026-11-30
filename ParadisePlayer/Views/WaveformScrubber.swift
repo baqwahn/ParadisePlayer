@@ -104,6 +104,7 @@ struct WaveformScrubber: View {
 
         var playedPeak = Path(), restPeak = Path()
         var playedBody = Path(), restBody = Path()
+        var clipMarks = Path()
 
         for col in 0..<columns {
             let f0 = Double(col) / Double(columns)
@@ -118,6 +119,12 @@ struct WaveformScrubber: View {
             let rh = max(1, min(peak, rms * 1.4) * maxHeight)
             let peakRect = CGRect(x: x, y: mid - ph, width: barWidth, height: ph * 2)
             let bodyRect = CGRect(x: x, y: mid - rh, width: barWidth, height: rh * 2)
+
+            // Übersteuerung (Sample-Peak bei 0 dBFS): rote Markierung oben und unten
+            if peak >= 0.999 {
+                clipMarks.addRect(CGRect(x: x, y: 2, width: barWidth, height: 5))
+                clipMarks.addRect(CGRect(x: x, y: size.height - 7, width: barWidth, height: 5))
+            }
 
             if f0 < progress {
                 playedPeak.addRoundedRect(in: peakRect, cornerSize: CGSize(width: 1, height: 1))
@@ -139,6 +146,8 @@ struct WaveformScrubber: View {
         played.opacity = 0.45
         played.fill(playedPeak, with: gradient)
         context.fill(playedBody, with: gradient)
+
+        context.fill(clipMarks, with: .color(Theme.danger))
 
         // Mittellinie
         var line = Path()

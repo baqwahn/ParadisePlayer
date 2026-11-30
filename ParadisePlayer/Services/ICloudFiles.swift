@@ -20,6 +20,9 @@ nonisolated enum FileAccessError: LocalizedError {
 nonisolated enum ICloudFiles {
     static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "wave", "aif", "aiff", "aifc", "flac", "caf", "alac"]
     static let trashFolderName = "_Papierkorb"
+    static let exportFolderName = "_Auswahl"
+
+    nonisolated enum ExportResult: Sendable { case done, alreadyThere }
 
     // MARK: Ordner einlesen
 
@@ -41,7 +44,7 @@ nonisolated enum ICloudFiles {
                 let values = try? url.resourceValues(forKeys: Set(keys))
 
                 if values?.isDirectory == true {
-                    if name == trashFolderName || name.hasPrefix(".") { enumerator.skipDescendants() }
+                    if name == trashFolderName || name == exportFolderName || name.hasPrefix(".") { enumerator.skipDescendants() }
                     continue
                 }
 
@@ -134,6 +137,40 @@ nonisolated enum ICloudFiles {
         if let coordError { throw coordError }
         if let moveError { throw moveError }
         return destination
+    }
+
+    /// Kopiert oder verschiebt eine Datei in den Unterordner "_Auswahl".
+    /// Liegt dort schon eine Datei mit gleichem Namen, wird nichts gemacht.
+    static func export(_ url: URL, root: URL, move: Bool) throws -> ExportResult {
+        let folder = root.appendingPathComponent(exportFolderName, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let destination = folder.appendingPathComponent(url.lastPathComponent)
+        if FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)) {
+            return .alreadyThere
+        }
+
+        var coordError: NSError?
+        var fileError: Error?
+        if move {
+            NSFileCoordinator().coordinate(
+                writingItemAt: url, options: .forMoving,
+                writingItemAt: destination, options: .forReplacing,
+                error: &coordError
+            ) { src, dst in
+                do { try FileManager.default.moveItem(at: src, to: dst) } catch { fileError = error }
+            }
+        } else {
+            NSFileCoordinator().coordinate(
+                readingItemAt: url, options: [],
+                writingItemAt: destination, options: .forReplacing,
+                error: &coordError
+            ) { src, dst in
+                do { try FileManager.default.copyItem(at: src, to: dst) } catch { fileError = error }
+            }
+        }
+        if let coordError { throw coordError }
+        if let fileError { throw fileError }
+        return .done
     }
 
     /// Löscht alle Dateien im Papierkorb endgültig. Gibt die Anzahl zurück.

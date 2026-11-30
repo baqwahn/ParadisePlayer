@@ -29,6 +29,9 @@ final class AppModel {
         }
     }
 
+    /// Fortschritt beim Export (erledigt, gesamt), nil wenn kein Export läuft.
+    var exportProgress: (done: Int, total: Int)?
+
     @ObservationIgnored private var loadTask: Task<Void, Never>?
 
     init() {
@@ -257,6 +260,63 @@ final class AppModel {
         }
     }
 
+    // MARK: Export
+
+    /// Herz-Modus: alle Tracks mit Herz. Sterne-Modus: alle Tracks mit 5 Sternen.
+    var exportCandidates: [Track] {
+        tracks.filter { track in
+            let info = store.info(track.id)
+            return settings.ratingStyle == .heart ? info.isHearted : info.rating == 5
+        }
+    }
+
+    /// Kopiert oder verschiebt die Auswahl in den Unterordner "_Auswahl".
+    /// Nicht geladene iCloud-Dateien werden vorher heruntergeladen.
+    func exportSelection(move: Bool) async -> String {
+        guard let root = folder.rootURL else { return "Kein Ordner gewählt." }
+        let candidates = exportCandidates
+        guard !candidates.isEmpty else { return "Keine Tracks zum Exportieren." }
+
+        var done = 0, skipped = 0, failed = 0
+        exportProgress = (0, candidates.count)
+        defer { exportProgress = nil }
+
+        for (i, track) in candidates.enumerated() {
+            if move && track.id == currentID {
+                loadTask?.cancel()
+                engine.unload()
+                currentID = nil
+                waveform = nil
+                loadState = .idle
+            }
+            do {
+                try await ICloudFiles.ensureDownloaded(track.url)
+                let url = track.url
+                let result = try await Task.detached(priority: .userInitiated) {
+                    try ICloudFiles.export(url, root: root, move: move)
+                }.value
+                switch result {
+                case .done:
+                    done += 1
+                    if move {
+                        tracks.removeAll { $0.id == track.id }
+                        store.remove(track.id)
+                    }
+                case .alreadyThere:
+                    skipped += 1
+                }
+            } catch {
+                failed += 1
+            }
+            exportProgress = (i + 1, candidates.count)
+        }
+
+        var parts = ["\(done) \(move ? "verschoben" : "kopiert")"]
+        if skipped > 0 { parts.append("\(skipped) schon vorhanden") }
+        if failed > 0 { parts.append("\(failed) fehlgeschlagen") }
+        return parts.joined(separator: ", ") + "."
+    }
+
     func emptyTrash() -> String {
         guard let root = folder.rootURL else { return "Kein Ordner gewählt." }
         let count = ICloudFiles.emptyTrash(root: root)
@@ -314,6 +374,18 @@ final class AppModel {
             try? WaveformGenerator.loadOrGenerate(url: url, cacheKey: key)
         }.value
         if currentID == id { waveform = generated }
+
+        if store.info(id).lufs == nil {
+            let loudness: LoudnessResult? = await Task.detached(priority: .utility) {
+                try? LoudnessAnalyzer.analyze(url: url)
+            }.value
+            if let loudness {
+                store.update(id) {
+                    $0.lufs = loudness.integratedLUFS
+                    $0.truePeak = loudness.truePeakDB
+                }
+            }
+        }
 
         if store.info(id).bpm == nil {
             let minBPM = settings.minBPM

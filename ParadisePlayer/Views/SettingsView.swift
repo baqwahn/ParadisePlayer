@@ -5,6 +5,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmEmptyTrash = false
     @State private var trashMessage: String?
+    @State private var confirmExport = false
+    @State private var exportMessage: String?
 
     var body: some View {
         @Bindable var model = model
@@ -56,6 +58,45 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Ziel-Lautheit", selection: $model.settings.loudnessTarget) {
+                        Text("−9 LUFS (Club)").tag(-9.0)
+                        Text("−12 LUFS (Radio)").tag(-12.0)
+                        Text("−14 LUFS (Spotify, YouTube)").tag(-14.0)
+                        Text("−16 LUFS (Apple Music)").tag(-16.0)
+                        Text("−23 LUFS (EBU R 128)").tag(-23.0)
+                    }
+                } header: {
+                    Text("Lautheit")
+                } footer: {
+                    Text("Gemessen nach ITU-R BS.1770. Die App zeigt an, um wie viel ein Track auf das Ziel angehoben oder abgesenkt werden müsste. True Peak über −1 dBTP wird rot markiert, Übersteuerungen erscheinen in der Wellenform als rote Striche.")
+                }
+
+                Section {
+                    let count = model.exportCandidates.count
+                    LabeledContent(model.settings.ratingStyle == .heart ? "Tracks mit Herz" : "Tracks mit 5 Sternen",
+                                   value: "\(count)")
+                    if let progress = model.exportProgress {
+                        HStack(spacing: 10) {
+                            ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                                .tint(Theme.neonPink)
+                            Text("\(progress.done)/\(progress.total)")
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    } else {
+                        Button("Auswahl exportieren") { confirmExport = true }
+                            .disabled(count == 0)
+                    }
+                    if let exportMessage {
+                        Text(exportMessage).foregroundStyle(Theme.textSecondary)
+                    }
+                } header: {
+                    Text("Export")
+                } footer: {
+                    Text("Legt die Tracks im Unterordner „_Auswahl“ deines Musikordners ab. Bereits vorhandene Dateien werden übersprungen. Tracks, die nur in iCloud liegen, werden dafür vorher geladen.")
+                }
+
+                Section {
                     if let name = model.folder.rootURL?.lastPathComponent {
                         LabeledContent("Ordner", value: name)
                     }
@@ -77,6 +118,19 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
                 }
+            }
+            .confirmationDialog("\(model.exportCandidates.count) Tracks nach „_Auswahl“ exportieren", isPresented: $confirmExport, titleVisibility: .visible) {
+                Button("Kopieren") {
+                    exportMessage = nil
+                    Task { exportMessage = await model.exportSelection(move: false) }
+                }
+                Button("Verschieben") {
+                    exportMessage = nil
+                    Task { exportMessage = await model.exportSelection(move: true) }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("Kopieren lässt die Tracks zusätzlich in der Liste. Verschieben nimmt sie aus der Liste heraus.")
             }
             .confirmationDialog("Alle Dateien im Papierkorb endgültig löschen?", isPresented: $confirmEmptyTrash, titleVisibility: .visible) {
                 Button("Endgültig löschen", role: .destructive) {

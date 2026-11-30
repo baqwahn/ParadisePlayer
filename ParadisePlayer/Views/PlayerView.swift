@@ -7,6 +7,7 @@ struct PlayerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             header
+            loudnessRow
 
             WaveformScrubber(
                 waveform: model.waveform,
@@ -73,6 +74,33 @@ struct PlayerView: View {
                     CamelotBadge(key: key)
                 }
             }
+        }
+    }
+
+    /// Lautheit, True Peak und Korrektur zur Ziel-Lautheit.
+    @ViewBuilder
+    private var loudnessRow: some View {
+        if let info = model.currentInfo, let lufs = info.lufs {
+            let target = model.settings.loudnessTarget
+            let correction = target - lufs
+            HStack(spacing: 8) {
+                LoudnessChip(label: "LUFS", value: String(format: "%.1f", lufs), critical: false)
+                if let tp = info.truePeak {
+                    LoudnessChip(label: "TP", value: String(format: "%+.1f", tp), critical: info.isPeakCritical)
+                }
+                LoudnessChip(
+                    label: "Ziel \(Int(target))",
+                    value: abs(correction) < 0.05 ? "±0,0 dB" : String(format: "%+.1f dB", correction),
+                    critical: false
+                )
+                Spacer(minLength: 0)
+            }
+            .padding(.top, -6)
+        } else if model.currentTrack != nil, model.loadState == .ready {
+            Text("Lautheit wird gemessen …")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, -6)
         }
     }
 
@@ -289,5 +317,28 @@ extension Camelot {
     static func color(for key: String) -> Color {
         guard let c = components(key) else { return Theme.textSecondary }
         return Color(hue: Double(c.number - 1) / 12, saturation: c.letter == "A" ? 0.5 : 0.7, brightness: 0.95)
+    }
+}
+
+/// Kleine Anzeige für Lautheitswerte, rot bei kritischem True Peak.
+struct LoudnessChip: View {
+    let label: String
+    let value: String
+    let critical: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(label.uppercased())
+                .font(.caption2.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(critical ? Theme.danger : Theme.textSecondary)
+            Text(value.replacingOccurrences(of: ".", with: ","))
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(critical ? Theme.danger : Theme.text)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(critical ? Theme.danger.opacity(0.15) : Theme.surfaceRaised))
+        .overlay(Capsule().strokeBorder(critical ? Theme.danger.opacity(0.6) : Theme.border, lineWidth: 1))
     }
 }

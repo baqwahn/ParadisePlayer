@@ -148,6 +148,11 @@ struct TrackRow: View {
                     if let artist {
                         Text(artist).lineLimit(1)
                     }
+                    if let lufs = info.lufs {
+                        Text(String(format: "%.1f LUFS", lufs).replacingOccurrences(of: ".", with: ","))
+                            .monospacedDigit()
+                            .foregroundStyle(info.isPeakCritical ? Theme.danger : Theme.textSecondary)
+                    }
                     if heartMode {
                         if info.isHearted {
                             Image(systemName: "heart.fill")

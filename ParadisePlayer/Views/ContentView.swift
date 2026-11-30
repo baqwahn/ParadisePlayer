@@ -20,11 +20,22 @@ struct ContentView: View {
                 if model.folder.rootURL == nil {
                     onboarding
                 } else if horizontalSizeClass == .regular {
-                    // iPad: Liste links, Player rechts
-                    HStack(spacing: 0) {
-                        TrackListView().frame(maxWidth: 440)
-                        ScrollView { PlayerView(showEQ: $showEQ) }
-                            .frame(maxWidth: .infinity)
+                    GeometryReader { geo in
+                        if geo.size.width > geo.size.height {
+                            // iPad quer: Liste links, Player rechts
+                            HStack(spacing: 0) {
+                                TrackListView().frame(maxWidth: 440)
+                                ScrollView { PlayerView(showEQ: $showEQ) }
+                                    .frame(maxWidth: .infinity)
+                            }
+                        } else {
+                            // iPad hochkant: Player oben, Liste unten
+                            VStack(spacing: 0) {
+                                PlayerView(showEQ: $showEQ)
+                                TrackListView()
+                            }
+                            .defersSystemGestures(on: .bottom)
+                        }
                     }
                 } else {
                     // iPhone: Player über den ganzen Bildschirm, Liste als eigenes Fenster
