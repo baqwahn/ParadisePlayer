@@ -3,6 +3,7 @@ import SwiftUI
 struct PlayerView: View {
     @Environment(AppModel.self) private var model
     @Binding var showEQ: Bool
+    @State private var sectionJumpTrigger = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -19,13 +20,16 @@ struct PlayerView: View {
                 loudness: model.loudnessCurve,
                 showLoudness: model.settings.showLoudnessCurve,
                 target: model.settings.loudnessTarget,
-                palette: model.settings.waveformPalette
+                palette: model.settings.waveformPalette,
+                cuePoints: model.settings.showCuePoints ? model.cuePoints : [],
+                detail: model.detailWaveform
             )
 
             timeRow
             transport
             pitchRow
             actionRow
+            categoryRow
         }
         .card(padding: 20)
         .padding(.horizontal, 12)
@@ -170,16 +174,30 @@ struct PlayerView: View {
         }
     }
 
+    /// Tippen: um die eingestellten Beats springen. Lange drücken: zum nächsten/vorherigen Abschnitt.
     private func jumpButton(forward: Bool) -> some View {
-        Button { model.jump(forward: forward) } label: {
-            VStack(spacing: 1) {
-                Image(systemName: forward ? "goforward" : "gobackward")
-                Text(model.jumpLabel)
-                    .font(.system(size: 10, weight: .bold).monospacedDigit())
-            }
+        VStack(spacing: 1) {
+            Image(systemName: forward ? "goforward" : "gobackward")
+            Text(model.jumpLabel)
+                .font(.system(size: 10, weight: .bold).monospacedDigit())
         }
-        .buttonStyle(CircleIconButtonStyle(size: 56))
+        .font(.system(size: 56 * 0.38, weight: .semibold))
+        .foregroundStyle(Theme.text)
+        .frame(width: 56, height: 56)
+        .background(Circle().fill(Theme.surfaceRaised))
+        .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+        .contentShape(Circle())
+        .onTapGesture { model.jump(forward: forward) }
+        .onLongPressGesture(minimumDuration: 0.4) {
+            model.jumpToSection(forward: forward)
+            sectionJumpTrigger.toggle()
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: sectionJumpTrigger)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(forward ? "Vorspringen" : "Zurückspringen")
+        .accessibilityHint("Lange drücken springt zum \(forward ? "nächsten" : "vorherigen") Abschnitt")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.jump(forward: forward) }
     }
 
     // MARK: Tempo
@@ -234,6 +252,42 @@ struct PlayerView: View {
         if rounded == 0 { rounded = 0 } // −0,0 vermeiden
         let text = String(format: signed ? "%+.1f" : "%.1f", locale: Locale(identifier: "de_DE"), rounded)
         return rounded == 0 ? text.replacingOccurrences(of: "+", with: "±") : text
+    }
+
+    // MARK: Kategorien
+
+    /// Chips zum Zuordnen des laufenden Tracks, nur sichtbar, wenn Kategorien angelegt sind.
+    @ViewBuilder
+    private var categoryRow: some View {
+        if !model.settings.categories.isEmpty, let track = model.currentTrack {
+            let active = Set(model.store.info(track.id).categories)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(model.settings.categories) { category in
+                        let on = active.contains(category.id)
+                        Button { model.toggleCategory(category.id, for: track) } label: {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(on ? Theme.background.opacity(0.45) : category.color)
+                                    .frame(width: 8, height: 8)
+                                Text(category.name)
+                                    .lineLimit(1)
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(on ? Theme.background : Theme.text)
+                            .padding(.horizontal, 12)
+                            .frame(height: 34)
+                            .background(Capsule().fill(on ? category.color : Theme.surfaceRaised))
+                            .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .sensoryFeedback(.selection, trigger: on)
+                        .accessibilityLabel(category.name)
+                        .accessibilityValue(on ? "zugeordnet" : "nicht zugeordnet")
+                    }
+                }
+            }
+        }
     }
 
     // MARK: Bewertung, EQ, Papierkorb

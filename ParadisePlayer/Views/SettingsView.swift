@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var confirmEmptyTrash = false
     @State private var trashMessage: String?
     @State private var confirmExport = false
+    @State private var confirmCategoryExport = false
     @State private var exportMessage: String?
 
     var body: some View {
@@ -71,10 +72,12 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.navigationLink)
+                    Toggle("Abschnitte anzeigen", isOn: $model.settings.showCuePoints)
+                        .tint(Theme.toggleTint)
                 } header: {
                     Text("Wellenform")
                 } footer: {
-                    Text("Bass, Mitten und Höhen in eigenen Farben. Die vierte Farbe ist die LUFS-Linie.")
+                    Text("Bass, Mitten und Höhen in eigenen Farben. Die vierte Farbe ist die LUFS-Linie. Abschnitte markieren automatisch BEAT, BREAK, DROP und OUTRO. Lange auf die Sprungtasten drücken springt zum nächsten Abschnitt, auch wenn die Marker ausgeblendet sind.")
                 }
 
                 Section {
@@ -94,6 +97,29 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        CategoriesView()
+                    } label: {
+                        HStack {
+                            Text("Kategorien verwalten")
+                            Spacer()
+                            HStack(spacing: 3) {
+                                ForEach(model.settings.categories.prefix(6)) { category in
+                                    Circle().fill(category.color).frame(width: 9, height: 9)
+                                }
+                            }
+                            Text("\(model.settings.categories.count)")
+                                .foregroundStyle(Theme.textSecondary)
+                                .monospacedDigit()
+                        }
+                    }
+                } header: {
+                    Text("Kategorien")
+                } footer: {
+                    Text("Eigene Kategorien zum Einsortieren, z. B. Radio-Channels oder DJ-Sets. Zuordnen im Player oder lange auf einen Track in der Liste drücken.")
+                }
+
+                Section {
                     let count = model.exportCandidates.count
                     LabeledContent(model.settings.ratingStyle == .heart ? "Tracks mit Herz" : "Tracks mit 5 Sternen",
                                    value: "\(count)")
@@ -108,6 +134,12 @@ struct SettingsView: View {
                     } else {
                         Button("Auswahl exportieren") { confirmExport = true }
                             .disabled(count == 0)
+                        if !model.settings.categories.isEmpty {
+                            Button("Nach Kategorien exportieren (\(model.categoryExportCandidates.count))") {
+                                confirmCategoryExport = true
+                            }
+                            .disabled(model.categoryExportCandidates.isEmpty)
+                        }
                     }
                     if let exportMessage {
                         Text(exportMessage).foregroundStyle(Theme.textSecondary)
@@ -153,6 +185,19 @@ struct SettingsView: View {
                 Button("Abbrechen", role: .cancel) {}
             } message: {
                 Text("Kopieren lässt die Tracks zusätzlich in der Liste. Verschieben nimmt sie aus der Liste heraus.")
+            }
+            .confirmationDialog("\(model.categoryExportCandidates.count) Tracks nach Kategorien exportieren", isPresented: $confirmCategoryExport, titleVisibility: .visible) {
+                Button("Kopieren") {
+                    exportMessage = nil
+                    Task { exportMessage = await model.exportCategories(move: false) }
+                }
+                Button("Verschieben") {
+                    exportMessage = nil
+                    Task { exportMessage = await model.exportCategories(move: true) }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("Jede Kategorie bekommt einen eigenen Ordner in „_Auswahl“. Tracks mit mehreren Kategorien landen in jedem dieser Ordner.")
             }
             .confirmationDialog("Alle Dateien im Papierkorb endgültig löschen?", isPresented: $confirmEmptyTrash, titleVisibility: .visible) {
                 Button("Endgültig löschen", role: .destructive) {

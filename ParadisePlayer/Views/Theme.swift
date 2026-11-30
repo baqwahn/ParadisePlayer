@@ -133,3 +133,19 @@ extension WaveformPalette {
     var high: Color { Color(hex: hex.high) }
     var curve: Color { Color(hex: hex.curve) }
 }
+
+extension TrackCategory {
+    /// Acht gut unterscheidbare Farben für Kategorien.
+    static let palette: [Color] = [
+        Color(hex: 0xF0287A), // Pink
+        Color(hex: 0xFF7A1A), // Orange
+        Color(hex: 0xFFD23F), // Gelb
+        Color(hex: 0x5ED39A), // Grün
+        Color(hex: 0x4FD1F5), // Hellblau
+        Color(hex: 0x4C7DFF), // Blau
+        Color(hex: 0x9B6BFF), // Violett
+        Color(hex: 0xFF6B6B), // Koralle
+    ]
+
+    var color: Color { Self.palette[((colorIndex % Self.palette.count) + Self.palette.count) % Self.palette.count] }
+}

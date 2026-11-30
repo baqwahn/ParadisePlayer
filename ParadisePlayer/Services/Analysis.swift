@@ -17,50 +17,53 @@ nonisolated struct Waveform: Codable, Sendable {
 }
 
 nonisolated enum WaveformGenerator {
-    static let bucketCount = 2_000
+    static let bucketCount = 8_000
     /// Erhöhen, wenn sich das Format ändert, damit alte Caches neu berechnet werden.
-    static let version = 2
+    static let version = 3
 
     static func cacheKey(id: String, size: Int64?) -> String {
         let digest = SHA256.hash(data: Data("\(id)|\(size ?? 0)|v\(version)".utf8))
         return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    static func loadOrGenerate(url: URL, cacheKey: String) throws -> Waveform {
+    /// Übersicht und Detail-Wellenform aus dem Zwischenspeicher oder neu berechnet (ein Durchlauf).
+    static func loadOrGenerate(url: URL, cacheKey: String) throws -> (Waveform, DetailWaveform?) {
         let dir = URL.cachesDirectory.appending(path: "Waveforms", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let cacheURL = dir.appending(path: cacheKey + ".json")
 
         if let data = try? Data(contentsOf: cacheURL),
-           let cached = try? JSONDecoder().decode(Waveform.self, from: data) {
-            return cached
+           let cached = try? JSONDecoder().decode(Waveform.self, from: data),
+           let detail = DetailWaveform.load(key: cacheKey) {
+            return (cached, detail)
         }
-        let waveform = try generate(url: url)
+        let (waveform, detail) = try generate(url: url)
         if let data = try? JSONEncoder().encode(waveform) {
             try? data.write(to: cacheURL, options: .atomic)
         }
-        return waveform
+        if detail.count > 0 { detail.save(key: cacheKey) }
+        return (waveform, detail.count > 0 ? detail : nil)
     }
 
-    static func generate(url: URL) throws -> Waveform {
+    static func generate(url: URL) throws -> (Waveform, DetailWaveform) {
         let file = try AVAudioFile(forReading: url)
         let total = file.length
         let buckets = bucketCount
         let empty = Waveform(peaks: [], rms: [])
-        guard total > 0 else { return empty }
+        guard total > 0 else { return (empty, .empty) }
 
         let format = file.processingFormat
         let sampleRate = format.sampleRate
         let framesPerBucket = max(1, Double(total) / Double(buckets))
         let chunk: AVAudioFrameCount = 65_536
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else { return empty }
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else { return (empty, .empty) }
         let channels = Int(format.channelCount)
 
         // Bandfilter auf dem Mono-Signal: Tiefpass 200 Hz und Hochpass 2,5 kHz, je 4. Ordnung
         let lowCoeffs = biquad(.lowPass, frequency: 200, sampleRate: sampleRate)
         let highCoeffs = biquad(.highPass, frequency: 2_500, sampleRate: sampleRate)
         guard let lowSetup = vDSP_biquad_CreateSetup(lowCoeffs + lowCoeffs, 2),
-              let highSetup = vDSP_biquad_CreateSetup(highCoeffs + highCoeffs, 2) else { return empty }
+              let highSetup = vDSP_biquad_CreateSetup(highCoeffs + highCoeffs, 2) else { return (empty, .empty) }
         defer {
             vDSP_biquad_DestroySetup(lowSetup)
             vDSP_biquad_DestroySetup(highSetup)
@@ -80,6 +83,25 @@ nonisolated enum WaveformGenerator {
         var counts = [Int](repeating: 0, count: buckets)
         var position: AVAudioFramePosition = 0
 
+        // Detail-Wellenform: feste Auflösung (150 Punkte pro Sekunde)
+        let detailFrames = max(1, Int((sampleRate / DetailWaveform.pointsPerSecond).rounded()))
+        var detailPeak: [Float] = [], detailLow: [Float] = [], detailMid: [Float] = [], detailHigh: [Float] = []
+        let expected = Int(Double(total) / Double(detailFrames)) + 2
+        detailPeak.reserveCapacity(expected); detailLow.reserveCapacity(expected)
+        detailMid.reserveCapacity(expected); detailHigh.reserveCapacity(expected)
+        var dPeak: Float = 0, dMono: Float = 0, dLow: Float = 0, dHigh: Float = 0
+        var dCount = 0
+
+        func appendDetail() {
+            let n = Float(max(1, dCount))
+            let monoRMS = sqrt(dMono / n), lowRMS = sqrt(dLow / n), highRMS = sqrt(dHigh / n)
+            detailPeak.append(min(1, dPeak))
+            detailLow.append(min(1, lowRMS))
+            detailHigh.append(min(1, highRMS))
+            detailMid.append(min(1, sqrt(max(0, monoRMS * monoRMS - lowRMS * lowRMS - highRMS * highRMS))))
+            dPeak = 0; dMono = 0; dLow = 0; dHigh = 0; dCount = 0
+        }
+
         while position < total {
             try file.read(into: buffer, frameCount: chunk)
             let n = Int(buffer.frameLength)
@@ -97,6 +119,27 @@ nonisolated enum WaveformGenerator {
             }
             vDSP_biquad(lowSetup, &lowDelay, mono, 1, &lowSig, 1, vDSP_Length(n))
             vDSP_biquad(highSetup, &highDelay, mono, 1, &highSig, 1, vDSP_Length(n))
+
+            // Detail-Punkte
+            var j = 0
+            while j < n {
+                let take = min(detailFrames - dCount, n - j)
+                let len = vDSP_Length(take)
+                var v: Float = 0
+                for c in 0..<channels {
+                    vDSP_maxmgv(data[c] + j, 1, &v, len)
+                    dPeak = max(dPeak, v)
+                }
+                mono.withUnsafeBufferPointer { vDSP_svesq($0.baseAddress! + j, 1, &v, len) }
+                dMono += v
+                lowSig.withUnsafeBufferPointer { vDSP_svesq($0.baseAddress! + j, 1, &v, len) }
+                dLow += v
+                highSig.withUnsafeBufferPointer { vDSP_svesq($0.baseAddress! + j, 1, &v, len) }
+                dHigh += v
+                dCount += take
+                j += take
+                if dCount == detailFrames { appendDetail() }
+            }
 
             var i = 0
             while i < n {
@@ -131,6 +174,7 @@ nonisolated enum WaveformGenerator {
             }
             position += AVAudioFramePosition(n)
         }
+        if dCount > 0 { appendDetail() }
 
         func rms(_ squares: [Float]) -> [Float] {
             (0..<buckets).map { counts[$0] > 0 ? min(1, sqrt(squares[$0] / Float(counts[$0]))) : 0 }
@@ -143,11 +187,18 @@ nonisolated enum WaveformGenerator {
             sqrt(max(0, monoRMS[b] * monoRMS[b] - low[b] * low[b] - high[b] * high[b]))
         }
 
-        return Waveform(
+        let overview = Waveform(
             peaks: peaks.map { min($0, 1) },
             rms: rms(sumSquares),
             low: low, mid: mid, high: high
         )
+        let detail = DetailWaveform(
+            peaks: DetailWaveform.quantize(detailPeak),
+            low: DetailWaveform.quantize(detailLow),
+            mid: DetailWaveform.quantize(detailMid),
+            high: DetailWaveform.quantize(detailHigh)
+        )
+        return (overview, detail)
     }
 
     private enum FilterType { case lowPass, highPass }

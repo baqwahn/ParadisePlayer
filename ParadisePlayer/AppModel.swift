@@ -14,10 +14,15 @@ final class AppModel {
     var waveform: Waveform?
     /// Lautheitsverlauf und Peak-Positionen des aktuellen Tracks.
     var loudnessCurve: LoudnessResult?
+    /// Hochaufgelöste Wellenform für die Zoom-Ansicht.
+    var detailWaveform: DetailWaveform?
+    /// Automatisch erkannte Abschnitte (BEAT, BREAK, DROP, OUTRO) des aktuellen Tracks.
+    var cuePoints: [CuePoint] = []
     var loadState: LoadState = .idle
     var isScanning = false
     var errorMessage: String?
     var filter: TrackFilter = .all
+    var categoryFilter: CategoryFilter = .any
     var sort: TrackSort = .name
 
     var settings = AppSettings.load() {
@@ -41,6 +46,10 @@ final class AppModel {
             guard let self, self.settings.autoPlayNext else { return }
             self.next()
         }
+        engine.onPlaybackChange = { [weak self] in
+            self?.updateNowPlaying()
+        }
+        setupRemoteCommands()
     }
 
     // MARK: Abgeleitete Werte
@@ -57,6 +66,11 @@ final class AppModel {
     var visibleTracks: [Track] {
         let filtered = tracks.filter { track in
             let info = store.info(track.id)
+            switch categoryFilter {
+            case .any: break
+            case .none: if !info.categories.isEmpty { return false }
+            case .category(let id): if !info.categories.contains(id) { return false }
+            }
             let rating = info.rating
             if settings.ratingStyle == .heart {
                 switch filter {
@@ -124,7 +138,9 @@ final class AppModel {
             tracks = []
             currentID = nil
             waveform = nil
+            detailWaveform = nil
             loudnessCurve = nil
+            cuePoints = []
             loadState = .idle
             Task { await reload() }
         } catch {
@@ -156,7 +172,9 @@ final class AppModel {
         engine.unload()
         currentID = track.id
         waveform = nil
+        detailWaveform = nil
         loudnessCurve = nil
+        cuePoints = []
         loadState = track.isDownloaded ? .loading : .downloading
 
         let url = track.url
@@ -264,13 +282,139 @@ final class AppModel {
             if isCurrent {
                 currentID = nil
                 waveform = nil
+                detailWaveform = nil
                 loudnessCurve = nil
+                cuePoints = []
                 loadState = .idle
                 if let following { select(following) }
             }
         } catch {
             errorMessage = "Verschieben in den Papierkorb fehlgeschlagen: \(error.localizedDescription)"
         }
+    }
+
+    // MARK: Abschnitte
+
+    /// Erkennt die Abschnitte neu (nach Wellenform oder BPM-Analyse).
+    func updateCuePoints() {
+        guard let waveform, engine.duration > 0 else {
+            cuePoints = []
+            return
+        }
+        cuePoints = SectionDetector.detect(waveform: waveform, duration: engine.duration, bpm: currentInfo?.bpm)
+    }
+
+    /// Springt zum nächsten bzw. vorherigen Abschnitt.
+    func jumpToSection(forward: Bool) {
+        let now = engine.currentTime
+        if forward {
+            if let next = cuePoints.first(where: { $0.time > now + 0.5 }) {
+                engine.seek(to: next.time)
+            }
+        } else {
+            // Kurz nach einem Marker zum davor springen, sonst zum letzten
+            let previous = cuePoints.last(where: { $0.time < now - 1.5 })
+            engine.seek(to: previous?.time ?? 0)
+        }
+    }
+
+    // MARK: Kategorien
+
+    func categories(of track: Track) -> [TrackCategory] {
+        let ids = store.info(track.id).categories
+        return settings.categories.filter { ids.contains($0.id) }
+    }
+
+    func toggleCategory(_ id: UUID, for track: Track) {
+        store.update(track.id) { info in
+            if let i = info.categories.firstIndex(of: id) {
+                info.categories.remove(at: i)
+            } else {
+                info.categories.append(id)
+            }
+        }
+    }
+
+    func trackCount(in categoryID: UUID) -> Int {
+        tracks.filter { store.info($0.id).categories.contains(categoryID) }.count
+    }
+
+    func addCategory(named name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        // Erste noch nicht vergebene Farbe, sonst reihum
+        let used = Set(settings.categories.map(\.colorIndex))
+        let color = (0..<TrackCategory.colorCount).first { !used.contains($0) }
+            ?? settings.categories.count % TrackCategory.colorCount
+        settings.categories.append(TrackCategory(name: trimmed, colorIndex: color))
+    }
+
+    func deleteCategory(_ id: UUID) {
+        settings.categories.removeAll { $0.id == id }
+        store.removeCategory(id)
+        if categoryFilter == .category(id) { categoryFilter = .any }
+    }
+
+    /// Tracks mit mindestens einer Kategorie.
+    var categoryExportCandidates: [Track] {
+        tracks.filter { !categories(of: $0).isEmpty }
+    }
+
+    /// Legt jeden Track in „_Auswahl/<Kategorie>“ ab, bei mehreren Kategorien in jeden Ordner.
+    /// Beim Verschieben wird in alle bis auf den letzten Ordner kopiert und in den letzten verschoben.
+    func exportCategories(move: Bool) async -> String {
+        guard let root = folder.rootURL else { return "Kein Ordner gewählt." }
+        let candidates = categoryExportCandidates
+        guard !candidates.isEmpty else { return "Keine Tracks mit Kategorie." }
+
+        var done = 0, skipped = 0, failed = 0
+        exportProgress = (0, candidates.count)
+        defer { exportProgress = nil }
+
+        for (i, track) in candidates.enumerated() {
+            let trackCategories = categories(of: track)
+            if move && track.id == currentID {
+                loadTask?.cancel()
+                engine.unload()
+                currentID = nil
+                waveform = nil
+                detailWaveform = nil
+                loudnessCurve = nil
+                cuePoints = []
+                loadState = .idle
+            }
+            do {
+                try await ICloudFiles.ensureDownloaded(track.url)
+                let url = track.url
+                var moved = false
+                for (k, category) in trackCategories.enumerated() {
+                    let doMove = move && k == trackCategories.count - 1
+                    let folderName = ICloudFiles.safeFolderName(category.name)
+                    let result = try await Task.detached(priority: .userInitiated) {
+                        try ICloudFiles.export(url, root: root, move: doMove, subfolder: folderName)
+                    }.value
+                    switch result {
+                    case .done:
+                        done += 1
+                        if doMove { moved = true }
+                    case .alreadyThere:
+                        skipped += 1
+                    }
+                }
+                if moved {
+                    tracks.removeAll { $0.id == track.id }
+                    store.remove(track.id)
+                }
+            } catch {
+                failed += 1
+            }
+            exportProgress = (i + 1, candidates.count)
+        }
+
+        var parts = ["\(done) Dateien \(move ? "verschoben/kopiert" : "kopiert")"]
+        if skipped > 0 { parts.append("\(skipped) schon vorhanden") }
+        if failed > 0 { parts.append("\(failed) fehlgeschlagen") }
+        return parts.joined(separator: ", ") + "."
     }
 
     // MARK: Export
@@ -300,7 +444,9 @@ final class AppModel {
                 engine.unload()
                 currentID = nil
                 waveform = nil
+                detailWaveform = nil
                 loudnessCurve = nil
+                cuePoints = []
                 loadState = .idle
             }
             do {
@@ -381,13 +527,19 @@ final class AppModel {
                 if let key = tags.camelot { info.camelot = key }
                 info.tagsVersion = MetadataReader.version
             }
+            if currentID == id { updateNowPlaying() }
         }
 
         let key = WaveformGenerator.cacheKey(id: id, size: tracks.first { $0.id == id }?.fileSize)
-        let generated: Waveform? = await Task.detached(priority: .utility) {
+        let generatedPair: (Waveform, DetailWaveform?)? = await Task.detached(priority: .utility) {
             try? WaveformGenerator.loadOrGenerate(url: url, cacheKey: key)
         }.value
-        if currentID == id { waveform = generated }
+        let generated = generatedPair?.0
+        if currentID == id {
+            waveform = generated
+            detailWaveform = generatedPair?.1
+            updateCuePoints()
+        }
 
         // Lautheit inkl. Verlauf: aus dem Cache oder neu messen
         guard currentID == id else { return }
@@ -409,6 +561,8 @@ final class AppModel {
             }.value
             if let bpm {
                 store.update(id) { $0.bpm = bpm; $0.bpmFromTag = false }
+                if currentID == id { updateCuePoints() }
+                if currentID == id { updateNowPlaying() }
             }
         }
     }

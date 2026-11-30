@@ -160,8 +160,9 @@ nonisolated enum ICloudFiles {
 
     /// Kopiert oder verschiebt eine Datei in den Unterordner "_Auswahl".
     /// Liegt dort schon eine Datei mit gleichem Namen, wird nichts gemacht.
-    static func export(_ url: URL, root: URL, move: Bool) throws -> ExportResult {
-        let folder = root.appendingPathComponent(exportFolderName, isDirectory: true)
+    static func export(_ url: URL, root: URL, move: Bool, subfolder: String? = nil) throws -> ExportResult {
+        var folder = root.appendingPathComponent(exportFolderName, isDirectory: true)
+        if let subfolder { folder = folder.appendingPathComponent(subfolder, isDirectory: true) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appendingPathComponent(url.lastPathComponent)
         if FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)) {
@@ -190,6 +191,15 @@ nonisolated enum ICloudFiles {
         if let coordError { throw coordError }
         if let fileError { throw fileError }
         return .done
+    }
+
+    /// Macht aus einem Kategorienamen einen gültigen Ordnernamen.
+    static func safeFolderName(_ name: String) -> String {
+        let cleaned = name
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "Ohne Name" : cleaned
     }
 
     /// Löscht alle Dateien im Papierkorb endgültig. Gibt die Anzahl zurück.

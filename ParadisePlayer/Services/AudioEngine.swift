@@ -28,6 +28,8 @@ final class AudioEngine {
 
     /// Wird aufgerufen, wenn ein Track bis zum Ende gespielt wurde.
     @ObservationIgnored var onTrackFinished: (() -> Void)?
+    /// Wird bei Play, Pause, Springen und Tempo-Änderung aufgerufen (für Sperrbildschirm-Anzeige).
+    @ObservationIgnored var onPlaybackChange: (() -> Void)?
 
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
@@ -92,6 +94,7 @@ final class AudioEngine {
             return
         }
         isPlaying = true
+        onPlaybackChange?()
 
         // Wurde die Engine gerade erst gestartet (Kaltstart), kurz warten,
         // bis die Audio-Ausgabe stabil läuft, und dann weich einblenden.
@@ -125,6 +128,7 @@ final class AudioEngine {
         guard isPlaying else { return }
         pausedFrame = currentFrame()
         stopPlayer()
+        onPlaybackChange?()
     }
 
     func togglePlay() {
@@ -138,7 +142,7 @@ final class AudioEngine {
         let wasPlaying = isPlaying
         stopPlayer()
         pausedFrame = min(AVAudioFramePosition(clamped * sampleRate), max(file.length - 1, 0))
-        if wasPlaying { play() }
+        if wasPlaying { play() } else { onPlaybackChange?() }
     }
 
     var currentTime: TimeInterval {
@@ -186,6 +190,7 @@ final class AudioEngine {
         guard gen == generation, isPlaying else { return }
         isPlaying = false
         pausedFrame = file?.length ?? 0
+        onPlaybackChange?()
         onTrackFinished?()
     }
 
@@ -228,6 +233,7 @@ final class AudioEngine {
             varispeed.rate = rate
             varispeed.bypass = neutral
         }
+        onPlaybackChange?()
     }
 
     private func configureEQBands() {

@@ -34,11 +34,13 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
     /// Integrierte Lautheit (LUFS) und True Peak (dBTP), nil = noch nicht gemessen.
     var lufs: Double?
     var truePeak: Double?
+    /// Zugeordnete Kategorien (IDs aus den Einstellungen), ein Track kann in mehreren sein.
+    var categories: [UUID] = []
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case title, artist, bpm, bpmFromTag, camelot, rating, tagsVersion, lufs, truePeak
+        case title, artist, bpm, bpmFromTag, camelot, rating, tagsVersion, lufs, truePeak, categories
     }
 
     init(from decoder: Decoder) throws {
@@ -52,6 +54,7 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
         tagsVersion = try c.decodeIfPresent(Int.self, forKey: .tagsVersion) ?? 0
         lufs = try c.decodeIfPresent(Double.self, forKey: .lufs)
         truePeak = try c.decodeIfPresent(Double.self, forKey: .truePeak)
+        categories = try c.decodeIfPresent([UUID].self, forKey: .categories) ?? []
     }
 
     /// True Peak über -1 dBTP gilt als kritisch (Gefahr von Übersteuerung nach Codierung).
@@ -98,6 +101,23 @@ nonisolated enum WaveformPalette: String, Codable, CaseIterable, Identifiable, S
     }
 }
 
+/// Eigene Kategorie zum Einsortieren von Tracks (z. B. Radio-Channels oder DJ-Crates).
+nonisolated struct TrackCategory: Codable, Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var name: String
+    /// Index in die Kategorie-Farbpalette (siehe Theme)
+    var colorIndex: Int
+
+    static let colorCount = 8
+}
+
+/// Filter der Trackliste nach Kategorie (wird nicht gespeichert).
+nonisolated enum CategoryFilter: Hashable, Sendable {
+    case any
+    case none
+    case category(UUID)
+}
+
 /// Bewertungsart: fünf Sterne oder ein Herz (an/aus).
 /// Intern wird immer `rating` 0–5 gespeichert, Herz an = 5, Herz aus = 0.
 nonisolated enum RatingStyle: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -135,11 +155,14 @@ nonisolated struct AppSettings: Codable, Sendable {
     /// LUFS-Verlauf und Peak-Markierungen in der Wellenform anzeigen.
     var showLoudnessCurve = true
     var waveformPalette: WaveformPalette = .sunset
+    var categories: [TrackCategory] = []
+    /// Abschnitts-Marker (BEAT, BREAK, DROP, OUTRO) in der Wellenform anzeigen.
+    var showCuePoints = true
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints
     }
 
     init(from decoder: Decoder) throws {
@@ -154,6 +177,8 @@ nonisolated struct AppSettings: Codable, Sendable {
         loudnessTarget = try c.decodeIfPresent(Double.self, forKey: .loudnessTarget) ?? d.loudnessTarget
         showLoudnessCurve = try c.decodeIfPresent(Bool.self, forKey: .showLoudnessCurve) ?? d.showLoudnessCurve
         waveformPalette = try c.decodeIfPresent(WaveformPalette.self, forKey: .waveformPalette) ?? d.waveformPalette
+        categories = try c.decodeIfPresent([TrackCategory].self, forKey: .categories) ?? d.categories
+        showCuePoints = try c.decodeIfPresent(Bool.self, forKey: .showCuePoints) ?? d.showCuePoints
     }
 
     static let defaultsKey = "appSettings"

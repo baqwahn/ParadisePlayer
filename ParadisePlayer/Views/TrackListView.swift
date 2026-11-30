@@ -36,6 +36,27 @@ struct TrackListView: View {
                         .background(Circle().fill(Theme.surfaceRaised))
                         .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
                 }
+
+                if !model.settings.categories.isEmpty {
+                    Menu {
+                        Picker("Kategorie", selection: $model.categoryFilter) {
+                            Text("Alle Kategorien").tag(CategoryFilter.any)
+                            Text("Ohne Kategorie").tag(CategoryFilter.none)
+                            ForEach(model.settings.categories) { category in
+                                Text(category.name).tag(CategoryFilter.category(category.id))
+                            }
+                        }
+                    } label: {
+                        let active = model.categoryFilter != .any
+                        Image(systemName: active ? "tag.fill" : "tag")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(active ? Theme.background : Theme.text)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(active ? Theme.neonPink : Theme.surfaceRaised))
+                            .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                    }
+                    .accessibilityLabel("Nach Kategorie filtern")
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -64,10 +85,23 @@ struct TrackListView: View {
             isCurrent: isCurrent,
             isCompatible: model.isCompatibleWithCurrent(track),
             isDownloaded: track.isDownloaded,
-            heartMode: model.settings.ratingStyle == .heart
+            heartMode: model.settings.ratingStyle == .heart,
+            categoryColors: model.categories(of: track).map(\.color)
         )
         .contentShape(Rectangle())
         .onTapGesture { model.select(track) }
+        .contextMenu {
+            if !model.settings.categories.isEmpty {
+                Section("Kategorien") {
+                    ForEach(model.settings.categories) { category in
+                        let on = model.store.info(track.id).categories.contains(category.id)
+                        Button { model.toggleCategory(category.id, for: track) } label: {
+                            Label(category.name, systemImage: on ? "checkmark.circle.fill" : "circle")
+                        }
+                    }
+                }
+            }
+        }
         .listRowBackground(
             RoundedRectangle(cornerRadius: Theme.radiusField, style: .continuous)
                 .fill(isCurrent ? Theme.surfaceRaised : Color.clear)
@@ -125,6 +159,7 @@ struct TrackRow: View {
     let isCompatible: Bool
     let isDownloaded: Bool
     var heartMode = false
+    var categoryColors: [Color] = []
 
     var body: some View {
         HStack(spacing: 12) {
@@ -147,6 +182,13 @@ struct TrackRow: View {
                 HStack(spacing: 6) {
                     if let artist {
                         Text(artist).lineLimit(1)
+                    }
+                    if !categoryColors.isEmpty {
+                        HStack(spacing: 3) {
+                            ForEach(categoryColors.indices, id: \.self) { i in
+                                Circle().fill(categoryColors[i]).frame(width: 7, height: 7)
+                            }
+                        }
                     }
                     if let lufs = info.lufs {
                         Text(String(format: "%.1f LUFS", lufs).replacingOccurrences(of: ".", with: ","))

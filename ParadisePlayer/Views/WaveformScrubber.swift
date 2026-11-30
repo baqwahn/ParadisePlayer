@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// Großer Balken zum Wisch-Skippen: Die ganze Fläche ist greifbar.
-/// Antippen springt an die Stelle, Wischen spult hörbar mit (wie Scratch-Vorschau),
-/// beim Loslassen wird exakt positioniert.
+/// Große Wellenform zum Wisch-Skippen.
+///
+/// Gesamtansicht (1×): Antippen springt an die Stelle, Wischen spult hörbar mit.
+/// Zoom (2 Finger aufziehen, bis 16×): Der Abspielstrich steht in der Mitte, die Wellenform
+/// läuft beim Abspielen darunter durch. Wischen schiebt den Track wie ein Jog-Wheel.
 struct WaveformScrubber: View {
     let waveform: Waveform?
     let duration: TimeInterval
@@ -16,11 +18,28 @@ struct WaveformScrubber: View {
     var showLoudness = true
     var target: Double = -14
     var palette: WaveformPalette = .sunset
+    /// Automatisch erkannte Abschnitte, als Marker eingezeichnet.
+    var cuePoints: [CuePoint] = []
+    /// Hochaufgelöste Wellenform für den Zoom (optional, sonst wird die Übersicht vergrößert).
+    var detail: DetailWaveform? = nil
 
     var height: CGFloat = 180
 
+    static let maxZoom: CGFloat = 32
+
+    // Gesamtansicht: Fingerposition beim Wischen (0...1)
     @State private var dragFraction: Double?
+    // Zoom: Zeitpunkt beim Wischen bzw. Startzeit des Wischens
+    @State private var scrubTime: Double?
+    @State private var scrubStartTime: Double?
     @State private var lastLiveSeek = Date.distantPast
+
+    @State private var zoom: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+    @State private var lastPinchEnd = Date.distantPast
+
+    private var effectiveZoom: CGFloat { min(Self.maxZoom, max(1, zoom * pinch)) }
+    private var isZoomed: Bool { effectiveZoom > 1.05 }
 
     var body: some View {
         GeometryReader { geo in
@@ -28,45 +47,20 @@ struct WaveformScrubber: View {
                 RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
                     .fill(Theme.surface)
 
-                // Die Wellenform wird nur neu gezeichnet, wenn sich Track, Größe oder Farben ändern.
-                // Pro Bild bewegt sich nur die Maske für den gespielten Teil und der Abspielstrich.
-                Group {
-                    // Noch nicht gespielt (gedämpft)
-                    Canvas { context, size in draw(in: &context, size: size, progress: 0) }
-
-                    // Gespielt (volle Farben), per Maske bis zur aktuellen Position sichtbar
-                    Canvas { context, size in draw(in: &context, size: size, progress: 2) }
-                        .mask(alignment: .leading) {
-                            TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                                Rectangle().frame(width: max(0, currentProgress * geo.size.width))
-                            }
-                        }
-
-                    // LUFS-Verlauf und True-Peak-Markierungen
-                    if showLoudness, let loudness {
-                        Canvas { context, size in drawLoudness(loudness, in: &context, size: size) }
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
-
-                // Abspielposition
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                    Capsule()
-                        .fill(Theme.text)
-                        .frame(width: 3)
-                        .padding(.vertical, 8)
-                        .shadow(color: Theme.neonPink.opacity(0.8), radius: 6)
-                        .offset(x: max(0, min(geo.size.width - 3, currentProgress * geo.size.width - 1.5)))
-                        .opacity(duration > 0 ? 1 : 0)
+                if isZoomed {
+                    zoomedContent(width: geo.size.width)
+                } else {
+                    overviewContent(width: geo.size.width)
                 }
 
-                if let dragFraction {
-                    Text(TimeFormat.string(dragFraction * duration))
+                // Zeit-Blase beim Wischen
+                if let bubble = bubbleTime {
+                    Text(TimeFormat.string(bubble))
                         .font(.callout.monospacedDigit().weight(.semibold))
                         .foregroundStyle(Theme.background)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Capsule().fill(Theme.text))
-                        .position(x: max(36, min(geo.size.width - 36, dragFraction * geo.size.width)), y: 20)
+                        .position(x: bubbleX(width: geo.size.width), y: 24)
                 }
 
                 if let statusText {
@@ -81,56 +75,242 @@ struct WaveformScrubber: View {
                 RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
                     .strokeBorder(Theme.border, lineWidth: 1)
             )
+            .overlay(alignment: .topLeading) {
+                if isZoomed {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) { zoom = 1 }
+                    } label: {
+                        Text("\(Int(effectiveZoom.rounded()))× · 1×")
+                            .font(.caption2.monospacedDigit().weight(.bold))
+                            .foregroundStyle(Theme.text)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(Capsule().fill(Theme.background.opacity(0.85)))
+                            .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 10).padding(.top, 14)
+                    .accessibilityLabel("Zoom zurücksetzen")
+                }
+            }
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        guard duration > 0 else { return }
-                        let fraction = clamp(value.location.x / geo.size.width)
-                        dragFraction = fraction
-                        if Date().timeIntervalSince(lastLiveSeek) > 0.12 {
-                            lastLiveSeek = Date()
-                            onSeek(fraction * duration)
-                        }
-                    }
-                    .onEnded { value in
-                        guard duration > 0 else { return }
-                        let fraction = clamp(value.location.x / geo.size.width)
-                        dragFraction = nil
-                        onSeek(fraction * duration)
-                    }
-            )
-            .sensoryFeedback(.selection, trigger: dragFraction == nil)
+            .gesture(dragGesture(width: geo.size.width))
+            .simultaneousGesture(pinchGesture)
+            .sensoryFeedback(.selection, trigger: dragFraction == nil && scrubTime == nil)
         }
         .frame(height: height)
-        .accessibilityElement()
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Wellenform und Abspielposition")
         .accessibilityAdjustableAction { direction in
-            let step = 10.0
-            onSeek(currentTime() + (direction == .increment ? step : -step))
+            onSeek(currentTime() + (direction == .increment ? 10 : -10))
         }
+    }
+
+    // MARK: Gesamtansicht
+
+    /// Wellenform wird nur gezeichnet, wenn sich Track, Größe oder Farben ändern.
+    /// Pro Bild bewegt sich nur die Maske für den gespielten Teil und der Abspielstrich.
+    @ViewBuilder
+    private func overviewContent(width: CGFloat) -> some View {
+        Group {
+            Canvas { context, size in draw(in: &context, size: size, progress: 0, start: 0, end: 1) }
+
+            Canvas { context, size in draw(in: &context, size: size, progress: 2, start: 0, end: 1) }
+                .mask(alignment: .leading) {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+                        Rectangle().frame(width: max(0, overviewProgress * width))
+                    }
+                }
+
+            if showLoudness, let loudness {
+                Canvas { context, size in drawLoudness(loudness, in: &context, size: size, start: 0, end: 1) }
+            }
+            if !cuePoints.isEmpty, duration > 0 {
+                Canvas { context, size in drawCues(in: &context, size: size, start: 0, end: 1) }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
+
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+            playhead
+                .offset(x: max(0, min(width - 3, overviewProgress * width - 1.5)))
+                .opacity(duration > 0 ? 1 : 0)
+        }
+    }
+
+    // MARK: Zoom
+
+    /// Ausschnitt um die aktuelle Position, wird bei jedem Bild neu gezeichnet (nur der sichtbare Teil).
+    @ViewBuilder
+    private func zoomedContent(width: CGFloat) -> some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60)) { _ in
+            let window = zoomWindow
+            Canvas { context, size in
+                if let detail, detail.count > 1 {
+                    drawDetail(detail, in: &context, size: size, progress: window.center, start: window.start, end: window.end)
+                } else {
+                    draw(in: &context, size: size, progress: window.center, start: window.start, end: window.end)
+                }
+                if showLoudness, let loudness {
+                    drawLoudness(loudness, in: &context, size: size, start: window.start, end: window.end)
+                }
+                if !cuePoints.isEmpty, duration > 0 {
+                    drawCues(in: &context, size: size, start: window.start, end: window.end)
+                }
+                drawOverviewStrip(in: &context, size: size, window: window)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
+
+        // Abspielstrich fest in der Mitte
+        playhead
+            .offset(x: width / 2 - 1.5)
+            .opacity(duration > 0 ? 1 : 0)
+    }
+
+    /// Sichtbarer Ausschnitt als Anteile des Tracks (0...1), Mitte = aktuelle Position.
+    private var zoomWindow: (start: Double, end: Double, center: Double) {
+        guard duration > 0 else { return (0, 1, 0) }
+        let center = min(1, max(0, (scrubTime ?? currentTime()) / duration))
+        let span = 1 / Double(effectiveZoom)
+        return (center - span / 2, center + span / 2, center)
+    }
+
+    /// Kleine Übersicht oben: Lage des Ausschnitts im ganzen Track.
+    private func drawOverviewStrip(in context: inout GraphicsContext, size: CGSize, window: (start: Double, end: Double, center: Double)) {
+        let inset: CGFloat = 70, y: CGFloat = 8, h: CGFloat = 4
+        let w = size.width - inset - 14
+        let track = CGRect(x: inset, y: y, width: w, height: h)
+        context.fill(Path(roundedRect: track, cornerRadius: 2), with: .color(Theme.text.opacity(0.15)))
+        let x0 = inset + CGFloat(max(0, window.start)) * w
+        let x1 = inset + CGFloat(min(1, window.end)) * w
+        context.fill(Path(roundedRect: CGRect(x: x0, y: y, width: max(3, x1 - x0), height: h), cornerRadius: 2),
+                     with: .color(Theme.text.opacity(0.6)))
+        let px = inset + CGFloat(window.center) * w
+        context.fill(Path(CGRect(x: px - 1, y: y - 2, width: 2, height: h + 4)), with: .color(Theme.neonPink))
+    }
+
+    // MARK: Gemeinsame Elemente
+
+    private var playhead: some View {
+        Capsule()
+            .fill(Theme.text)
+            .frame(width: 3)
+            .padding(.vertical, 8)
+            .shadow(color: Theme.neonPink.opacity(0.8), radius: 6)
     }
 
     private func clamp(_ x: Double) -> Double { max(0, min(1, x)) }
 
-    /// Aktuelle Position 0...1 (beim Wischen die Fingerposition).
-    private var currentProgress: Double {
+    /// Aktuelle Position 0...1 in der Gesamtansicht (beim Wischen die Fingerposition).
+    private var overviewProgress: Double {
         dragFraction ?? (duration > 0 ? min(1, currentTime() / duration) : 0)
+    }
+
+    private var bubbleTime: Double? {
+        if let dragFraction { return dragFraction * duration }
+        return scrubTime
+    }
+
+    private func bubbleX(width: CGFloat) -> CGFloat {
+        if let dragFraction { return max(36, min(width - 36, dragFraction * width)) }
+        return width / 2
+    }
+
+    // MARK: Gesten
+
+    private var pinchGesture: some Gesture {
+        MagnifyGesture()
+            .updating($pinch) { value, state, _ in
+                state = value.magnification
+            }
+            .onEnded { value in
+                let newZoom = min(Self.maxZoom, max(1, zoom * value.magnification))
+                zoom = newZoom < 1.15 ? 1 : newZoom
+                lastPinchEnd = Date()
+                // Eventuelles Wischen während des Zoomens verwerfen
+                dragFraction = nil
+                scrubTime = nil
+                scrubStartTime = nil
+            }
+    }
+
+    private func dragGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                guard duration > 0, pinch == 1 else { return }
+                if isZoomed {
+                    // Jog: Wellenform unter dem Finger verschieben
+                    let start = scrubStartTime ?? currentTime()
+                    scrubStartTime = start
+                    let windowSeconds = duration / Double(effectiveZoom)
+                    let t = start - Double(value.translation.width / width) * windowSeconds
+                    scrubTime = min(duration, max(0, t))
+                } else {
+                    dragFraction = clamp(value.location.x / width)
+                }
+                if Date().timeIntervalSince(lastLiveSeek) > 0.12 {
+                    lastLiveSeek = Date()
+                    if let target = scrubTime ?? dragFraction.map({ $0 * duration }) { onSeek(target) }
+                }
+            }
+            .onEnded { value in
+                defer {
+                    dragFraction = nil
+                    scrubTime = nil
+                    scrubStartTime = nil
+                }
+                // Nach einem Zoom-Griff nicht springen
+                guard duration > 0, Date().timeIntervalSince(lastPinchEnd) > 0.3, pinch == 1 else { return }
+                let isTap = abs(value.translation.width) < 8
+
+                // Getippte Zeit je nach Ansicht
+                let tappedTime: Double
+                let windowStart: Double, span: Double
+                if isZoomed {
+                    let window = zoomWindow
+                    windowStart = window.start
+                    span = window.end - window.start
+                    if !isTap {
+                        onSeek(scrubTime ?? currentTime())
+                        return
+                    }
+                    tappedTime = (windowStart + Double(value.location.x / width) * span) * duration
+                } else {
+                    windowStart = 0
+                    span = 1
+                    tappedTime = clamp(value.location.x / width) * duration
+                    if !isTap {
+                        onSeek(tappedTime)
+                        return
+                    }
+                }
+
+                // Beim Antippen nahe an einem Marker (ca. 14 Punkte) genau auf den Marker springen
+                func x(_ time: Double) -> Double { (time / duration - windowStart) / span * Double(width) }
+                let tapX = Double(value.location.x)
+                if let cue = cuePoints.min(by: { abs(x($0.time) - tapX) < abs(x($1.time) - tapX) }),
+                   abs(x(cue.time) - tapX) < 14 {
+                    onSeek(cue.time)
+                } else {
+                    onSeek(min(duration, max(0, tappedTime)))
+                }
+            }
     }
 
     // MARK: Zeichnen
 
-    private func draw(in context: inout GraphicsContext, size: CGSize, progress: Double) {
+    /// Zeichnet den Ausschnitt `start...end` (Anteile 0...1) des Tracks.
+    /// `progress`: alles links davon in vollen Farben (gespielt), rechts gedämpft.
+    private func draw(in context: inout GraphicsContext, size: CGSize, progress: Double, start: Double, end: Double) {
         guard let wf = waveform, !wf.peaks.isEmpty else { return }
         let count = wf.peaks.count
+        let span = max(0.0001, end - start)
         let barStep: CGFloat = 2
-        let barWidth: CGFloat = 1.6
         let columns = max(1, Int(size.width / barStep))
         let mid = size.height / 2
         let maxHeight = mid - 12
         let hasBands = wf.low != nil && wf.mid != nil && wf.high != nil
 
-        // Pfade je Ebene, getrennt nach gespielt / noch nicht gespielt
         var outline = (played: Path(), rest: Path())
         var lowPath = (played: Path(), rest: Path())
         var midPath = (played: Path(), rest: Path())
@@ -138,48 +318,58 @@ struct WaveformScrubber: View {
         var clipMarks = Path()
 
         func maxIn(_ a: [Float], _ r: Range<Int>) -> CGFloat { CGFloat(a[r].max() ?? 0) }
+        // Balken gehören fest zu Abschnitten des Tracks (Gruppen von Messpunkten) und werden
+        // anhand ihrer Zeit positioniert. So gleitet die Wellenform beim Abspielen stufenlos,
+        // statt in einem festen Bildschirmraster zu flimmern.
+        let visibleBuckets = span * Double(count)
+        let groupSize = max(1, Int((visibleBuckets / Double(columns)).rounded(.up)))
+        let groupWidth = CGFloat(Double(groupSize) / visibleBuckets) * size.width
+        let barWidth = max(1, groupWidth * 0.8)
+        let firstGroup = max(0, Int(floor(start * Double(count) / Double(groupSize))))
+        let lastGroup = min((count - 1) / groupSize, Int(ceil(end * Double(count) / Double(groupSize))))
+
         func bar(_ x: CGFloat, _ h: CGFloat) -> CGRect {
             let hh = max(0.5, min(h, maxHeight))
             return CGRect(x: x, y: mid - hh, width: barWidth, height: hh * 2)
         }
 
-        for col in 0..<columns {
-            let f0 = Double(col) / Double(columns)
-            let f1 = Double(col + 1) / Double(columns)
-            let b0 = min(count - 1, Int(f0 * Double(count)))
-            let b1 = min(count, max(b0 + 1, Int(f1 * Double(count))))
-            let range = b0..<b1
-            let x = CGFloat(col) * barStep
-            let played = f0 < progress
-            let peak = maxIn(wf.peaks, range)
+        if firstGroup <= lastGroup {
+            for g in firstGroup...lastGroup {
+                let b0 = g * groupSize
+                let b1 = min(count, b0 + groupSize)
+                guard b0 < b1 else { continue }
+                let range = b0..<b1
+                let f0 = Double(b0) / Double(count)
+                let x = CGFloat((f0 - start) / span) * size.width
+                guard x > -groupWidth, x < size.width else { continue }
+                let played = f0 < progress
+                let peak = maxIn(wf.peaks, range)
 
-            // Hüllkurve: Spitzenpegel, dezent
-            if played { outline.played.addRect(bar(x, peak * maxHeight)) }
-            else { outline.rest.addRect(bar(x, peak * maxHeight)) }
+                if played { outline.played.addRect(bar(x, peak * maxHeight)) }
+                else { outline.rest.addRect(bar(x, peak * maxHeight)) }
 
-            if hasBands, let low = wf.low, let midBand = wf.mid, let high = wf.high {
-                // RMS je Band, angehoben, damit die Bänder gut sichtbar sind (begrenzt auf die Spitze)
-                // Gleichmäßige Verstärkung, Höhen nur leicht angehoben: zeigt die echten Verhältnisse
-                let l = min(peak, maxIn(low, range) * 2.2) * maxHeight
-                let m = min(peak, maxIn(midBand, range) * 2.2) * maxHeight
-                let h = min(peak, maxIn(high, range) * 2.8) * maxHeight
-                if played {
-                    lowPath.played.addRect(bar(x, l)); midPath.played.addRect(bar(x, m)); highPath.played.addRect(bar(x, h))
+                if hasBands, let low = wf.low, let midBand = wf.mid, let high = wf.high {
+                    // Gleichmäßige Verstärkung, Höhen nur leicht angehoben: zeigt die echten Verhältnisse
+                    let l = min(peak, maxIn(low, range) * 2.2) * maxHeight
+                    let m = min(peak, maxIn(midBand, range) * 2.2) * maxHeight
+                    let h = min(peak, maxIn(high, range) * 2.8) * maxHeight
+                    if played {
+                        lowPath.played.addRect(bar(x, l)); midPath.played.addRect(bar(x, m)); highPath.played.addRect(bar(x, h))
+                    } else {
+                        lowPath.rest.addRect(bar(x, l)); midPath.rest.addRect(bar(x, m)); highPath.rest.addRect(bar(x, h))
+                    }
                 } else {
-                    lowPath.rest.addRect(bar(x, l)); midPath.rest.addRect(bar(x, m)); highPath.rest.addRect(bar(x, h))
+                    let r = min(peak, maxIn(wf.rms, range) * 1.4) * maxHeight
+                    if played { lowPath.played.addRect(bar(x, r)) } else { lowPath.rest.addRect(bar(x, r)) }
                 }
-            } else {
-                let r = min(peak, maxIn(wf.rms, range) * 1.4) * maxHeight
-                if played { lowPath.played.addRect(bar(x, r)) } else { lowPath.rest.addRect(bar(x, r)) }
-            }
 
-            if peak >= 0.999 {
-                clipMarks.addRect(CGRect(x: x, y: 2, width: barWidth, height: 5))
-                clipMarks.addRect(CGRect(x: x, y: size.height - 7, width: barWidth, height: 5))
+                if peak >= 0.999 {
+                    clipMarks.addRect(CGRect(x: x, y: 2, width: barWidth, height: 5))
+                    clipMarks.addRect(CGRect(x: x, y: size.height - 7, width: barWidth, height: 5))
+                }
             }
         }
 
-        // Noch nicht gespielt: gedämpft. Gespielt: volle Farben.
         context.fill(outline.rest, with: .color(Theme.text.opacity(0.10)))
         context.fill(lowPath.rest, with: .color(palette.bass.opacity(0.5)))
         context.fill(midPath.rest, with: .color(palette.mid.opacity(0.42)))
@@ -192,18 +382,102 @@ struct WaveformScrubber: View {
 
         context.fill(clipMarks, with: .color(Theme.danger))
 
-        // Mittellinie
         var line = Path()
         line.move(to: CGPoint(x: 0, y: mid))
         line.addLine(to: CGPoint(x: size.width, y: mid))
         context.stroke(line, with: .color(Theme.text.opacity(0.08)), lineWidth: 1)
-
     }
 
-    /// LUFS-Verlauf, Gesamt- und Zielwert sowie True-Peak-Markierungen.
-    private func drawLoudness(_ loudness: LoudnessResult, in context: inout GraphicsContext, size: CGSize) {
+    /// Detailansicht im Zoom: glatte Flächen je Frequenzband aus der hochaufgelösten Wellenform.
+    /// Punkte werden fest an ihre Zeit im Track gebunden, damit die Fläche beim Abspielen gleitet.
+    private func drawDetail(_ detail: DetailWaveform, in context: inout GraphicsContext, size: CGSize,
+                            progress: Double, start: Double, end: Double) {
+        guard duration > 0 else { return }
+        let rate = DetailWaveform.pointsPerSecond
+        let startSec = start * duration, endSec = end * duration
+        let spanSec = max(0.001, endSec - startSec)
+        let mid = size.height / 2
+        let maxHeight = mid - 12
+
+        // Höchstens etwa ein Punkt pro Bildschirmpunkt; Gruppen fest an Track-Positionen ausgerichtet
+        let visible = spanSec * rate
+        let stride = max(1, Int((visible / Double(size.width)).rounded(.up)))
+        let firstGroup = max(0, Int(floor(startSec * rate / Double(stride))) - 1)
+        let lastGroup = min((detail.count - 1) / stride, Int(ceil(endSec * rate / Double(stride))) + 1)
+        guard firstGroup < lastGroup else { return }
+
+        var xs: [CGFloat] = []
+        var peak: [CGFloat] = [], low: [CGFloat] = [], midBand: [CGFloat] = [], high: [CGFloat] = []
+        var clipMarks = Path()
+        func maxIn(_ a: [UInt8], _ r: Range<Int>) -> CGFloat { CGFloat(a[r].max() ?? 0) / 255 }
+
+        for g in firstGroup...lastGroup {
+            let i0 = g * stride
+            let i1 = min(detail.count, i0 + stride)
+            guard i0 < i1 else { continue }
+            let r = i0..<i1
+            let t = (Double(i0) + Double(i1 - i0) / 2) / rate
+            let x = CGFloat((t - startSec) / spanSec) * size.width
+            let p = maxIn(detail.peaks, r)
+            xs.append(x)
+            peak.append(p * maxHeight)
+            // Gleiche Gewichtung wie in der Übersicht, begrenzt auf die Spitze
+            low.append(min(p, maxIn(detail.low, r) * 2.2) * maxHeight)
+            midBand.append(min(p, maxIn(detail.mid, r) * 2.2) * maxHeight)
+            high.append(min(p, maxIn(detail.high, r) * 2.8) * maxHeight)
+            if p >= 0.996 {
+                clipMarks.addRect(CGRect(x: x - 1, y: 2, width: 2, height: 5))
+                clipMarks.addRect(CGRect(x: x - 1, y: size.height - 7, width: 2, height: 5))
+            }
+        }
+        guard xs.count > 1 else { return }
+
+        /// Spiegelsymmetrische Fläche um die Mittellinie
+        func area(_ h: [CGFloat]) -> Path {
+            var path = Path()
+            path.move(to: CGPoint(x: xs[0], y: mid - h[0]))
+            for k in 1..<xs.count { path.addLine(to: CGPoint(x: xs[k], y: mid - h[k])) }
+            for k in Swift.stride(from: xs.count - 1, through: 0, by: -1) {
+                path.addLine(to: CGPoint(x: xs[k], y: mid + h[k]))
+            }
+            path.closeSubpath()
+            return path
+        }
+        let outline = area(peak), lowArea = area(low), midArea = area(midBand), highArea = area(high)
+
+        // Links vom Abspielpunkt volle Farben, rechts gedämpft
+        let splitX = CGFloat((progress * duration - startSec) / spanSec) * size.width
+        let playedRect = CGRect(x: 0, y: 0, width: max(0, splitX), height: size.height)
+        let restRect = CGRect(x: max(0, splitX), y: 0, width: max(0, size.width - splitX), height: size.height)
+
+        context.drawLayer { ctx in
+            ctx.clip(to: Path(restRect))
+            ctx.fill(outline, with: .color(Theme.text.opacity(0.10)))
+            ctx.fill(lowArea, with: .color(palette.bass.opacity(0.5)))
+            ctx.fill(midArea, with: .color(palette.mid.opacity(0.42)))
+            ctx.fill(highArea, with: .color(palette.high.opacity(0.42)))
+        }
+        context.drawLayer { ctx in
+            ctx.clip(to: Path(playedRect))
+            ctx.fill(outline, with: .color(Theme.text.opacity(0.18)))
+            ctx.fill(lowArea, with: .color(palette.bass))
+            ctx.fill(midArea, with: .color(palette.mid))
+            ctx.fill(highArea, with: .color(palette.high))
+        }
+        context.fill(clipMarks, with: .color(Theme.danger))
+
+        var line = Path()
+        line.move(to: CGPoint(x: 0, y: mid))
+        line.addLine(to: CGPoint(x: size.width, y: mid))
+        context.stroke(line, with: .color(Theme.text.opacity(0.08)), lineWidth: 1)
+    }
+
+    /// LUFS-Verlauf, Gesamt- und Zielwert sowie True-Peak-Markierungen im Ausschnitt.
+    private func drawLoudness(_ loudness: LoudnessResult, in context: inout GraphicsContext, size: CGSize, start: Double, end: Double) {
         let points = loudness.shortTerm
         guard points.count > 1 else { return }
+        let span = max(0.0001, end - start)
+        func xFor(_ fraction: Double) -> CGFloat { CGFloat((fraction - start) / span) * size.width }
 
         // Skala: -30 LUFS unten, 0 LUFS oben (mit etwas Rand)
         let top: CGFloat = 14, bottom = size.height - 14
@@ -212,37 +486,38 @@ struct WaveformScrubber: View {
             return bottom - CGFloat((clamped + 30) / 30) * (bottom - top)
         }
 
-        // Zielwert: gepunktete Linie
         var targetLine = Path()
         targetLine.move(to: CGPoint(x: 0, y: y(target)))
         targetLine.addLine(to: CGPoint(x: size.width, y: y(target)))
-        context.stroke(targetLine, with: .color(Theme.text.opacity(0.35)),
-                       style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+        context.stroke(targetLine, with: .color(Theme.text.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
 
-        // Gesamtlautheit: gestrichelte Linie
         var intLine = Path()
         intLine.move(to: CGPoint(x: 0, y: y(loudness.integratedLUFS)))
         intLine.addLine(to: CGPoint(x: size.width, y: y(loudness.integratedLUFS)))
-        context.stroke(intLine, with: .color(palette.curve.opacity(0.7)),
-                       style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+        context.stroke(intLine, with: .color(palette.curve.opacity(0.7)), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
 
-        // Short-Term-Verlauf
-        var curve = Path()
-        for (i, value) in points.enumerated() {
-            let x = CGFloat(i) / CGFloat(points.count - 1) * size.width
-            let p = CGPoint(x: x, y: y(Double(value)))
-            if i == 0 { curve.move(to: p) } else { curve.addLine(to: p) }
+        // Short-Term-Verlauf, nur der sichtbare Teil (plus je ein Punkt Rand)
+        let last = points.count - 1
+        let i0 = max(0, Int(start * Double(last)) - 1)
+        let i1 = min(last, Int((end * Double(last)).rounded(.up)) + 1)
+        if i0 < i1 {
+            var curve = Path()
+            for i in i0...i1 {
+                let p = CGPoint(x: xFor(Double(i) / Double(last)), y: y(Double(points[i])))
+                if i == i0 { curve.move(to: p) } else { curve.addLine(to: p) }
+            }
+            context.stroke(curve, with: .color(palette.curve.opacity(0.35)), lineWidth: 4)
+            context.stroke(curve, with: .color(palette.curve), lineWidth: 1.5)
         }
-        context.stroke(curve, with: .color(palette.curve.opacity(0.35)), lineWidth: 4)
-        context.stroke(curve, with: .color(palette.curve), lineWidth: 1.5)
 
         // True Peak je Abschnitt: orange über -1 dBTP, rot über 0 dBTP
         let peaks = loudness.peaks
         if !peaks.isEmpty {
             var warn = Path(), over = Path()
-            let w = max(2, size.width / CGFloat(peaks.count))
+            let w = max(2, size.width / CGFloat(Double(peaks.count) * span))
             for (i, p) in peaks.enumerated() where p > -1 {
-                let x = CGFloat(i) / CGFloat(peaks.count) * size.width
+                let x = xFor(Double(i) / Double(peaks.count))
+                guard x > -w, x < size.width else { continue }
                 let rect = CGRect(x: x, y: 0, width: w, height: 3)
                 if p > 0 { over.addRect(rect) } else { warn.addRect(rect) }
             }
@@ -250,7 +525,7 @@ struct WaveformScrubber: View {
             context.fill(over, with: .color(Theme.danger))
         }
 
-        // Beschriftung rechts oben, mit dunklem Hintergrund, damit sie auf der Kurve lesbar bleibt
+        // Beschriftung rechts, mit dunklem Hintergrund, damit sie auf der Kurve lesbar bleibt
         let label = String(format: "%.1f LUFS", loudness.integratedLUFS).replacingOccurrences(of: ".", with: ",")
         let resolved = context.resolve(
             Text(label)
@@ -259,11 +534,47 @@ struct WaveformScrubber: View {
         )
         let textSize = resolved.measure(in: size)
         let labelY = y(loudness.integratedLUFS)
-        // Über der gestrichelten Linie, falls oben Platz ist, sonst darunter
         let centerY = labelY - 10 > top ? labelY - 10 : labelY + 10
         let box = CGRect(x: size.width - textSize.width - 18, y: centerY - textSize.height / 2 - 3,
                          width: textSize.width + 10, height: textSize.height + 6)
         context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(Theme.background.opacity(0.85)))
         context.draw(resolved, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
+    }
+
+    /// Senkrechte Linien mit Etikett für BEAT, BREAK, DROP und OUTRO im Ausschnitt.
+    private func drawCues(in context: inout GraphicsContext, size: CGSize, start: Double, end: Double) {
+        let span = max(0.0001, end - start)
+        for cue in cuePoints {
+            let x = CGFloat((cue.time / duration - start) / span) * size.width
+            guard x > -30, x < size.width + 30 else { continue }
+            let color = Self.cueColor(cue.kind)
+
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 10))
+            line.addLine(to: CGPoint(x: x, y: size.height - 24))
+            context.stroke(line, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+
+            let text = context.resolve(
+                Text(cue.kind.label)
+                    .font(.system(size: 8, weight: .heavy))
+                    .tracking(0.5)
+                    .foregroundStyle(Theme.background)
+            )
+            let ts = text.measure(in: size)
+            let w = ts.width + 8, h = ts.height + 4
+            let boxX = min(max(2, x - w / 2), size.width - w - 2)
+            let box = CGRect(x: boxX, y: size.height - h - 8, width: w, height: h)
+            context.fill(Path(roundedRect: box, cornerRadius: h / 2), with: .color(color))
+            context.draw(text, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
+        }
+    }
+
+    static func cueColor(_ kind: CuePoint.Kind) -> Color {
+        switch kind {
+        case .beatIn: Theme.text
+        case .breakdown: Color(hex: 0x4FD1F5)
+        case .drop: Theme.neonPink
+        case .outro: Color(hex: 0xA9A396)
+        }
     }
 }

@@ -31,6 +31,15 @@ final class LibraryStore {
         scheduleSave()
     }
 
+    /// Entfernt eine gelöschte Kategorie bei allen Tracks.
+    func removeCategory(_ categoryID: UUID) {
+        for (key, var info) in infos where info.categories.contains(categoryID) {
+            info.categories.removeAll { $0 == categoryID }
+            infos[key] = info
+        }
+        scheduleSave()
+    }
+
     func remove(_ id: String) {
         infos[id] = nil
         scheduleSave()
