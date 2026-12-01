@@ -18,6 +18,19 @@ final class AppModel {
     var detailWaveform: DetailWaveform?
     /// Cover aus den Tags (verkleinert, JPEG), für Sperrbildschirm und Kontrollzentrum.
     var artworkData: Data?
+
+    // Vorhören
+    var previewMode = false {
+        didSet { if oldValue != previewMode { previewModeChanged() } }
+    }
+    /// Aktuelle Etappe, nil = Vorhören aus oder für diesen Track pausiert
+    var previewStage: PreviewStage?
+    /// "Ganz hören" oder manuell gesprungen: Automatik für diesen Track angehalten
+    var previewSuspended = false
+    @ObservationIgnored var previewStageStart: Double = 0
+    @ObservationIgnored var previewStageLength: Double = 15
+    @ObservationIgnored var previewLastTarget: Double = 0
+    @ObservationIgnored var previewTask: Task<Void, Never>?
     /// Automatisch erkannte Abschnitte (BEAT, BREAK, DROP, OUTRO) des aktuellen Tracks.
     var cuePoints: [CuePoint] = []
     var loadState: LoadState = .idle
@@ -172,6 +185,9 @@ final class AppModel {
 
     func select(_ track: Track, autoplay: Bool = true) {
         loadTask?.cancel()
+        previewTask?.cancel()
+        previewStage = nil
+        previewSuspended = false
         engine.unload()
         currentID = track.id
         waveform = nil
@@ -199,6 +215,7 @@ final class AppModel {
                 engine.seek(to: startTime(duration: engine.duration))
                 if autoplay { engine.play() }
                 loadState = .ready
+                if previewMode { startPreview(for: id) }
                 prefetch(after: id)
                 loadArtwork(id: id, url: playURL)
                 // Analysen erst starten, wenn die Wiedergabe stabil läuft
@@ -240,7 +257,97 @@ final class AppModel {
     }
 
     func jump(forward: Bool) {
+        suspendPreviewForManualControl()
         engine.seek(to: engine.currentTime + (forward ? jumpSeconds : -jumpSeconds))
+    }
+
+    /// Springen per Wellenform (Tippen/Wischen): hält das Vorhören für diesen Track an.
+    func userSeek(to time: TimeInterval) {
+        suspendPreviewForManualControl()
+        engine.seek(to: time)
+    }
+
+    // MARK: Tags bearbeiten
+
+    /// Übernimmt von Hand korrigierte Werte. Nur geänderte Felder werden als "bearbeitet" markiert.
+    func applyEdits(for track: Track, title: String, artist: String, bpm: Double?, camelot: String?) {
+        let before = store.info(track.id)
+        let oldTitle = before.title ?? track.parsedTitle
+        let oldArtist = before.artist ?? track.parsedArtist ?? ""
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let a = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        store.update(track.id) { info in
+            if t != oldTitle {
+                info.title = t.isEmpty ? nil : t
+                info.titleEdited = !t.isEmpty
+            }
+            if a != oldArtist {
+                info.artist = a.isEmpty ? nil : a
+                info.artistEdited = !a.isEmpty
+            }
+            if bpm.map({ abs($0 - (before.bpm ?? -1)) > 0.001 }) ?? (before.bpm != nil) {
+                info.bpm = bpm
+                info.bpmEdited = bpm != nil
+                if bpm == nil { info.bpmFromTag = false }
+            }
+            if camelot != before.camelot {
+                info.camelot = camelot
+                info.keyEdited = true
+            }
+        }
+        if bpm == nil, before.bpm != nil, let url = tracks.first(where: { $0.id == track.id })?.url {
+            // BPM gelöscht: neu analysieren
+            Task { await redetectBPM(id: track.id, url: url) }
+        }
+        if currentID == track.id {
+            updateCuePoints()
+            updateNowPlaying()
+        }
+    }
+
+    /// Verwirft alle Korrekturen und liest die Tags der Datei neu.
+    func resetEdits(for track: Track) {
+        store.update(track.id) { info in
+            info.titleEdited = false
+            info.artistEdited = false
+            info.keyEdited = false
+            if info.bpmEdited { info.bpm = nil; info.bpmFromTag = false }
+            info.bpmEdited = false
+            info.title = nil
+            info.artist = nil
+            info.camelot = nil
+        }
+        let id = track.id
+        let url = track.url
+        Task {
+            let tags = await MetadataReader.read(url: url)
+            store.update(id) { info in
+                info.title = tags.title
+                info.artist = tags.artist
+                info.camelot = tags.camelot
+                if let bpm = tags.bpm { info.bpm = bpm; info.bpmFromTag = true }
+                info.tagsVersion = MetadataReader.version
+            }
+            if store.info(id).bpm == nil { await redetectBPM(id: id, url: url) }
+            if currentID == id {
+                updateCuePoints()
+                updateNowPlaying()
+            }
+        }
+    }
+
+    private func redetectBPM(id: String, url: URL) async {
+        let minBPM = settings.minBPM
+        let bpm: Double? = await Task.detached(priority: .background) {
+            try? BPMDetector.detect(url: url, minBPM: minBPM)
+        }.value
+        guard let bpm, !store.info(id).bpmEdited else { return }
+        store.update(id) { $0.bpm = bpm; $0.bpmFromTag = false }
+        if currentID == id {
+            updateCuePoints()
+            updateNowPlaying()
+        }
     }
 
     // MARK: Bewerten und Aussortieren
@@ -312,6 +419,7 @@ final class AppModel {
 
     /// Springt zum nächsten bzw. vorherigen Abschnitt.
     func jumpToSection(forward: Bool) {
+        suspendPreviewForManualControl()
         let now = engine.currentTime
         if forward {
             if let next = cuePoints.first(where: { $0.time > now + 0.5 }) {
@@ -374,6 +482,7 @@ final class AppModel {
         guard !candidates.isEmpty else { return "Keine Tracks mit Kategorie." }
 
         var done = 0, skipped = 0, failed = 0
+        var tagStats = TagExportStats()
         exportProgress = (0, candidates.count)
         defer { exportProgress = nil }
 
@@ -393,13 +502,16 @@ final class AppModel {
             do {
                 try await ICloudFiles.ensureDownloaded(track.url)
                 let url = track.url
+                let edits = TagEdits(info: store.info(track.id))
                 var moved = false
                 for (k, category) in trackCategories.enumerated() {
                     let doMove = move && k == trackCategories.count - 1
                     let folderName = ICloudFiles.safeFolderName(category.name)
-                    let result = try await Task.detached(priority: .userInitiated) {
-                        try ICloudFiles.export(url, root: root, move: doMove, subfolder: folderName)
+                    let (result, tagOutcome) = try await Task.detached(priority: .userInitiated) {
+                        let result = try ICloudFiles.export(url, root: root, move: doMove, subfolder: folderName)
+                        return (result, await TagWriter.apply(edits, to: result.url))
                     }.value
+                    tagStats.count(tagOutcome)
                     switch result {
                     case .done:
                         done += 1
@@ -421,7 +533,7 @@ final class AppModel {
         var parts = ["\(done) Dateien \(move ? "verschoben/kopiert" : "kopiert")"]
         if skipped > 0 { parts.append("\(skipped) schon vorhanden") }
         if failed > 0 { parts.append("\(failed) fehlgeschlagen") }
-        return parts.joined(separator: ", ") + "."
+        return parts.joined(separator: ", ") + "." + tagStats.summary
     }
 
     // MARK: Export
@@ -442,6 +554,7 @@ final class AppModel {
         guard !candidates.isEmpty else { return "Keine Tracks zum Exportieren." }
 
         var done = 0, skipped = 0, failed = 0
+        var tagStats = TagExportStats()
         exportProgress = (0, candidates.count)
         defer { exportProgress = nil }
 
@@ -460,9 +573,12 @@ final class AppModel {
             do {
                 try await ICloudFiles.ensureDownloaded(track.url)
                 let url = track.url
-                let result = try await Task.detached(priority: .userInitiated) {
-                    try ICloudFiles.export(url, root: root, move: move)
+                let edits = TagEdits(info: store.info(track.id))
+                let (result, tagOutcome) = try await Task.detached(priority: .userInitiated) {
+                    let result = try ICloudFiles.export(url, root: root, move: move)
+                    return (result, await TagWriter.apply(edits, to: result.url))
                 }.value
+                tagStats.count(tagOutcome)
                 switch result {
                 case .done:
                     done += 1
@@ -482,7 +598,7 @@ final class AppModel {
         var parts = ["\(done) \(move ? "verschoben" : "kopiert")"]
         if skipped > 0 { parts.append("\(skipped) schon vorhanden") }
         if failed > 0 { parts.append("\(failed) fehlgeschlagen") }
-        return parts.joined(separator: ", ") + "."
+        return parts.joined(separator: ", ") + "." + tagStats.summary
     }
 
     func emptyTrash() -> String {
@@ -529,10 +645,10 @@ final class AppModel {
         if store.info(id).tagsVersion < MetadataReader.version {
             let tags = await MetadataReader.read(url: url)
             store.update(id) { info in
-                if let title = tags.title { info.title = title }
-                if let artist = tags.artist { info.artist = artist }
-                if let bpm = tags.bpm { info.bpm = bpm; info.bpmFromTag = true }
-                if let key = tags.camelot { info.camelot = key }
+                if let title = tags.title, !info.titleEdited { info.title = title }
+                if let artist = tags.artist, !info.artistEdited { info.artist = artist }
+                if let bpm = tags.bpm, !info.bpmEdited { info.bpm = bpm; info.bpmFromTag = true }
+                if let key = tags.camelot, !info.keyEdited { info.camelot = key }
                 info.tagsVersion = MetadataReader.version
             }
             if currentID == id { updateNowPlaying() }
@@ -567,11 +683,33 @@ final class AppModel {
             let bpm: Double? = await Task.detached(priority: .background) {
                 try? BPMDetector.detect(url: url, minBPM: minBPM)
             }.value
-            if let bpm {
+            if let bpm, !store.info(id).bpmEdited {
                 store.update(id) { $0.bpm = bpm; $0.bpmFromTag = false }
                 if currentID == id { updateCuePoints() }
                 if currentID == id { updateNowPlaying() }
             }
         }
+    }
+}
+
+/// Zählt beim Export, wie viele Korrekturen in Dateien geschrieben wurden.
+private struct TagExportStats {
+    var written = 0, unsupported = 0, failed = 0
+
+    mutating func count(_ outcome: TagWriter.Outcome) {
+        switch outcome {
+        case .written: written += 1
+        case .unsupported: unsupported += 1
+        case .failed: failed += 1
+        case .unchanged: break
+        }
+    }
+
+    var summary: String {
+        var parts: [String] = []
+        if written > 0 { parts.append("Korrigierte Tags in \(written) \(written == 1 ? "Datei" : "Dateien") geschrieben") }
+        if unsupported > 0 { parts.append("\(unsupported) ohne Tag-Korrektur (nur MP3 und M4A möglich)") }
+        if failed > 0 { parts.append("\(failed) Tag-Korrektur fehlgeschlagen") }
+        return parts.isEmpty ? "" : "\n" + parts.joined(separator: ", ") + "."
     }
 }

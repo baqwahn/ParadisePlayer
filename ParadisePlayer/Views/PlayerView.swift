@@ -3,10 +3,15 @@ import SwiftUI
 struct PlayerView: View {
     @Environment(AppModel.self) private var model
     @Binding var showEQ: Bool
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    /// iPhone: etwas kompakter, damit die Karte nicht unter die Kopfleiste rutscht
+    private var isCompact: Bool { horizontalSizeClass == .compact }
     @State private var sectionJumpTrigger = false
+    @State private var editingTrack: Track?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: isCompact ? 14 : 18) {
             header
             loudnessRow
 
@@ -16,13 +21,14 @@ struct PlayerView: View {
                 statusText: statusText,
                 isBusy: isBusy,
                 currentTime: { model.engine.currentTime },
-                onSeek: { model.engine.seek(to: $0) },
+                onSeek: { model.userSeek(to: $0) },
                 loudness: model.loudnessCurve,
                 showLoudness: model.settings.showLoudnessCurve,
                 target: model.settings.loudnessTarget,
                 palette: model.settings.waveformPalette,
                 cuePoints: model.settings.showCuePoints ? model.cuePoints : [],
-                detail: model.detailWaveform
+                detail: model.detailWaveform,
+                height: isCompact ? 165 : 180
             )
 
             timeRow
@@ -31,9 +37,13 @@ struct PlayerView: View {
             actionRow
             categoryRow
         }
-        .card(padding: 20)
+        .card(padding: isCompact ? 16 : 20)
         .padding(.horizontal, 12)
         .padding(.top, 8)
+        .sheet(item: $editingTrack) { track in
+            EditTagsView(track: track)
+                .presentationBackground(Theme.background)
+        }
     }
 
     private var statusText: String? {
@@ -82,6 +92,13 @@ struct PlayerView: View {
             }
             .frame(minHeight: 30)
         }
+        // Langes Drücken auf Titel, Interpret oder BPM öffnet das Bearbeiten-Fenster
+        .contentShape(Rectangle())
+        .onLongPressGesture(minimumDuration: 0.45) {
+            guard let track = model.currentTrack else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            editingTrack = track
+        }
     }
 
     /// Lautheit, True Peak und Korrektur zur Ziel-Lautheit.
@@ -121,7 +138,7 @@ struct PlayerView: View {
                     .font(Theme.title(22))
                     .monospacedDigit()
                     .foregroundStyle(Theme.text)
-                Text(model.currentInfo?.bpmFromTag == true ? "BPM · TAG" : "BPM · ANALYSE")
+                Text(model.currentInfo?.bpmEdited == true ? "BPM · MANUELL" : model.currentInfo?.bpmFromTag == true ? "BPM · TAG" : "BPM · ANALYSE")
                     .font(.caption2.weight(.semibold))
                     .tracking(0.8)
                     .foregroundStyle(Theme.textSecondary)
@@ -138,19 +155,91 @@ struct PlayerView: View {
     // MARK: Zeit
 
     private var timeRow: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            let t = model.engine.currentTime
-            let d = model.engine.duration
-            HStack {
-                Text(TimeFormat.string(t))
-                Spacer()
-                Text("−" + TimeFormat.string(max(0, d - t)))
+        VStack(spacing: 8) {
+            ZStack {
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    let t = model.engine.currentTime
+                    let d = model.engine.duration
+                    HStack {
+                        Text(TimeFormat.string(t))
+                        Spacer()
+                        Text("−" + TimeFormat.string(max(0, d - t)))
+                    }
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Theme.textSecondary)
+                }
+                previewToggle
             }
-            .font(.footnote.monospacedDigit())
-            .foregroundStyle(Theme.textSecondary)
+            if model.previewMode {
+                previewRow
+            }
         }
         .padding(.top, -8)
     }
+
+    // MARK: Vorhören
+
+    /// Schalter in der Mitte der Zeitzeile
+    private var previewToggle: some View {
+        @Bindable var model = model
+        let on = model.previewMode
+        return Button { model.previewMode.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: on ? "forward.fill" : "forward")
+                Text("Vorhören")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(on ? Theme.background : Theme.text)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(Capsule().fill(on ? Theme.neonPink : Theme.surfaceRaised))
+            .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: on)
+        .accessibilityLabel("Vorhören")
+        .accessibilityValue(on ? "an" : "aus")
+    }
+
+    /// Etappen INTRO ▸ BREAK ▸ DROP, Restzeit und "Ganz hören"
+    private var previewRow: some View {
+        HStack(spacing: 6) {
+            ForEach(model.enabledPreviewStages) { stage in
+                let current = model.previewStage == stage
+                Button { model.previewJump(to: stage) } label: {
+                    Text(stage.label)
+                        .font(.caption2.weight(.heavy))
+                        .tracking(0.5)
+                        .foregroundStyle(current ? Theme.background : Theme.textSecondary)
+                        .padding(.horizontal, 9)
+                        .frame(height: 26)
+                        .background(Capsule().fill(current ? Theme.neonPink : Theme.surfaceRaised))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Zu \(stage.label) springen")
+            }
+
+            Spacer(minLength: 4)
+
+            if model.previewStage != nil {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    Text("noch \(Int(model.previewRemaining.rounded(.up))) s")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Button("Ganz hören") { model.previewListenFully() }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.text)
+                    .padding(.leading, 4)
+            } else if model.previewSuspended {
+                Text("ganzer Track")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+    }
+
 
     // MARK: Transport
 

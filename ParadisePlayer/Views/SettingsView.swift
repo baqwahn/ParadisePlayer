@@ -97,6 +97,16 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    previewPicker("Intro", selection: $model.settings.previewIntro)
+                    previewPicker("Break", selection: $model.settings.previewBreak)
+                    previewPicker("Drop", selection: $model.settings.previewDrop)
+                } header: {
+                    Text("Vorhören")
+                } footer: {
+                    Text("Spielt jeden Track automatisch an Intro, Break und Drop an und geht dann zum nächsten. Ohne erkannte Abschnitte werden feste Stellen genutzt (40 % und 70 % der Laufzeit). Einschalten über „Vorhören“ unter der Wellenform.")
+                }
+
+                Section {
                     NavigationLink {
                         CategoriesView()
                     } label: {
@@ -147,7 +157,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Export")
                 } footer: {
-                    Text("Legt die Tracks im Unterordner „_Auswahl“ deines Musikordners ab. Bereits vorhandene Dateien werden übersprungen. Tracks, die nur in iCloud liegen, werden dafür vorher geladen.")
+                    Text("Legt die Tracks im Unterordner „_Auswahl“ deines Musikordners ab. Bereits vorhandene Dateien werden übersprungen. Tracks, die nur in iCloud liegen, werden dafür vorher geladen. In der App korrigierte Titel, Interpreten, BPM und Tonarten werden in die exportierte Datei geschrieben (MP3 und M4A, bei M4A ohne Tonart). Auch bei schon vorhandenen Dateien.")
                 }
 
                 Section {
@@ -204,6 +214,19 @@ struct SettingsView: View {
                     trashMessage = model.emptyTrash()
                 }
             }
+        }
+    }
+}
+
+extension SettingsView {
+    /// Auswahl der Etappendauer: Aus, 10, 15, 20, 30 Sekunden
+    func previewPicker(_ title: String, selection: Binding<Int>) -> some View {
+        Picker(title, selection: selection) {
+            Text("Aus").tag(0)
+            Text("10 s").tag(10)
+            Text("15 s").tag(15)
+            Text("20 s").tag(20)
+            Text("30 s").tag(30)
         }
     }
 }

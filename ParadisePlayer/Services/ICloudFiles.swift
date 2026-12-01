@@ -22,7 +22,13 @@ nonisolated enum ICloudFiles {
     static let trashFolderName = "_Papierkorb"
     static let exportFolderName = "_Auswahl"
 
-    nonisolated enum ExportResult: Sendable { case done, alreadyThere }
+    nonisolated enum ExportResult: Sendable {
+        case done(URL), alreadyThere(URL)
+        /// Datei im Zielordner.
+        var url: URL {
+            switch self { case .done(let u), .alreadyThere(let u): u }
+        }
+    }
 
     // MARK: Ordner einlesen
 
@@ -166,7 +172,7 @@ nonisolated enum ICloudFiles {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appendingPathComponent(url.lastPathComponent)
         if FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)) {
-            return .alreadyThere
+            return .alreadyThere(destination)
         }
 
         var coordError: NSError?
@@ -190,7 +196,7 @@ nonisolated enum ICloudFiles {
         }
         if let coordError { throw coordError }
         if let fileError { throw fileError }
-        return .done
+        return .done(destination)
     }
 
     /// Macht aus einem Kategorienamen einen gültigen Ordnernamen.

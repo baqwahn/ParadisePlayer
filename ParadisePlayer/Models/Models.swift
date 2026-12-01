@@ -36,11 +36,19 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
     var truePeak: Double?
     /// Zugeordnete Kategorien (IDs aus den Einstellungen), ein Track kann in mehreren sein.
     var categories: [UUID] = []
+    /// Von Hand korrigierte Felder: werden beim erneuten Tag-Lesen und von der Analyse nicht überschrieben.
+    var titleEdited = false
+    var artistEdited = false
+    var bpmEdited = false
+    var keyEdited = false
+
+    var hasEdits: Bool { titleEdited || artistEdited || bpmEdited || keyEdited }
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
         case title, artist, bpm, bpmFromTag, camelot, rating, tagsVersion, lufs, truePeak, categories
+        case titleEdited, artistEdited, bpmEdited, keyEdited
     }
 
     init(from decoder: Decoder) throws {
@@ -55,6 +63,10 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
         lufs = try c.decodeIfPresent(Double.self, forKey: .lufs)
         truePeak = try c.decodeIfPresent(Double.self, forKey: .truePeak)
         categories = try c.decodeIfPresent([UUID].self, forKey: .categories) ?? []
+        titleEdited = try c.decodeIfPresent(Bool.self, forKey: .titleEdited) ?? false
+        artistEdited = try c.decodeIfPresent(Bool.self, forKey: .artistEdited) ?? false
+        bpmEdited = try c.decodeIfPresent(Bool.self, forKey: .bpmEdited) ?? false
+        keyEdited = try c.decodeIfPresent(Bool.self, forKey: .keyEdited) ?? false
     }
 
     /// True Peak über -1 dBTP gilt als kritisch (Gefahr von Übersteuerung nach Codierung).
@@ -133,6 +145,19 @@ nonisolated enum CategoryFilter: Hashable, Sendable {
     case category(UUID)
 }
 
+/// Etappen beim automatischen Vorhören.
+nonisolated enum PreviewStage: String, CaseIterable, Identifiable, Sendable {
+    case intro, breakdown, drop
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .intro: "INTRO"
+        case .breakdown: "BREAK"
+        case .drop: "DROP"
+        }
+    }
+}
+
 /// Bewertungsart: fünf Sterne oder ein Herz (an/aus).
 /// Intern wird immer `rating` 0–5 gespeichert, Herz an = 5, Herz aus = 0.
 nonisolated enum RatingStyle: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -173,11 +198,15 @@ nonisolated struct AppSettings: Codable, Sendable {
     var categories: [TrackCategory] = []
     /// Abschnitts-Marker (BEAT, BREAK, DROP, OUTRO) in der Wellenform anzeigen.
     var showCuePoints = true
+    /// Vorhören: Dauer je Etappe in Sekunden, 0 = Etappe aus
+    var previewIntro = 15
+    var previewBreak = 15
+    var previewDrop = 20
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints, previewIntro, previewBreak, previewDrop
     }
 
     init(from decoder: Decoder) throws {
@@ -194,6 +223,9 @@ nonisolated struct AppSettings: Codable, Sendable {
         waveformPalette = try c.decodeIfPresent(WaveformPalette.self, forKey: .waveformPalette) ?? d.waveformPalette
         categories = try c.decodeIfPresent([TrackCategory].self, forKey: .categories) ?? d.categories
         showCuePoints = try c.decodeIfPresent(Bool.self, forKey: .showCuePoints) ?? d.showCuePoints
+        previewIntro = try c.decodeIfPresent(Int.self, forKey: .previewIntro) ?? d.previewIntro
+        previewBreak = try c.decodeIfPresent(Int.self, forKey: .previewBreak) ?? d.previewBreak
+        previewDrop = try c.decodeIfPresent(Int.self, forKey: .previewDrop) ?? d.previewDrop
     }
 
     static let defaultsKey = "appSettings"

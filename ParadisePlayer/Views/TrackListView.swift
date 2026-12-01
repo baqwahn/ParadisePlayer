@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TrackListView: View {
     @Environment(AppModel.self) private var model
+    @State private var editingTrack: Track?
 
     var body: some View {
         @Bindable var model = model
@@ -74,6 +75,10 @@ struct TrackListView: View {
             }
             .overlay { emptyOverlay }
         }
+        .sheet(item: $editingTrack) { track in
+            EditTagsView(track: track)
+                .presentationBackground(Theme.background)
+        }
     }
 
     private func row(_ track: Track) -> some View {
@@ -91,6 +96,9 @@ struct TrackListView: View {
         .contentShape(Rectangle())
         .onTapGesture { model.select(track) }
         .contextMenu {
+            Button { editingTrack = track } label: {
+                Label("Tags bearbeiten", systemImage: "pencil")
+            }
             if !model.settings.categories.isEmpty {
                 Section("Kategorien") {
                     ForEach(model.settings.categories) { category in
