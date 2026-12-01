@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Titel, Interpret, BPM und Tonart von Hand korrigieren.
+/// Notiz schreiben sowie Titel, Interpret, BPM und Tonart von Hand korrigieren.
 /// Die Werte gelten in der App und werden beim Export in die exportierte Datei geschrieben.
 struct EditTagsView: View {
     @Environment(AppModel.self) private var model
@@ -12,19 +12,20 @@ struct EditTagsView: View {
     @State private var artist = ""
     @State private var bpmText = ""
     @State private var camelot: String?
+    @State private var note = ""
     @State private var loaded = false
     @State private var initialBPMText = ""
     @FocusState private var focused: Field?
 
-    private enum Field { case title, artist, bpm }
+    private enum Field { case note, title, artist, bpm }
 
     private var info: TrackInfo { model.store.info(track.id) }
 
     private var exportHint: String {
         switch track.url.pathExtension.lowercased() {
-        case "mp3": "Beim Export werden die Korrekturen in die exportierte Datei geschrieben."
-        case "m4a", "aac", "mp4": "Beim Export werden Titel, Interpret und BPM in die exportierte Datei geschrieben. Die Tonart hat in M4A kein Standardfeld."
-        default: "Dieses Format kann die App nicht beschreiben, die Korrekturen gelten nur in der App."
+        case "mp3": tr("Beim Export werden die Korrekturen in die exportierte Datei geschrieben.", "When exporting, your corrections are written to the exported file.")
+        case "m4a", "aac", "mp4": tr("Beim Export werden Titel, Interpret und BPM in die exportierte Datei geschrieben. Die Tonart hat in M4A kein Standardfeld.", "When exporting, title, artist and BPM are written to the exported file. M4A has no standard field for the key.")
+        default: tr("Dieses Format kann die App nicht beschreiben, die Korrekturen gelten nur in der App.", "The app cannot write tags to this format, the corrections only apply in the app.")
         }
     }
 
@@ -43,23 +44,34 @@ struct EditTagsView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Titel", text: $title, axis: .vertical)
+                    TextField(tr("z. B. gut als Opener, Vocals zu laut", "e.g. good opener, vocals too loud"),
+                              text: $note, axis: .vertical)
+                        .focused($focused, equals: .note)
+                        .lineLimit(1...4)
+                } header: {
+                    Text(tr("Notiz", "Note"))
+                } footer: {
+                    Text(tr("Nur in der App, erscheint im Player und in der Liste.", "Only in the app, shown in the player and the list."))
+                }
+
+                Section {
+                    TextField(tr("Titel", "Title"), text: $title, axis: .vertical)
                         .focused($focused, equals: .title)
                         .lineLimit(1...3)
                         .submitLabel(.next)
-                    TextField("Interpret", text: $artist)
+                    TextField(tr("Interpret", "Artist"), text: $artist)
                         .focused($focused, equals: .artist)
                         .textInputAutocapitalization(.words)
                 } header: {
-                    label("Titel und Interpret", edited: info.titleEdited || info.artistEdited)
+                    label(tr("Titel und Interpret", "Title and artist"), edited: info.titleEdited || info.artistEdited)
                 } footer: {
-                    Text(track.fileName)
-                        .lineLimit(2)
+                    Text([track.fileName, info.quality?.label].compactMap { $0 }.joined(separator: "\n"))
+                        .lineLimit(3)
                 }
 
                 Section {
                     HStack(spacing: 10) {
-                        TextField("z. B. 124", text: $bpmText)
+                        TextField(tr("z. B. 124", "e.g. 124"), text: $bpmText)
                             .focused($focused, equals: .bpm)
                             .keyboardType(.decimalPad)
                             .font(.title3.monospacedDigit())
@@ -75,17 +87,17 @@ struct EditTagsView: View {
                     label("Tempo", edited: info.bpmEdited)
                 } footer: {
                     Text(bpmInvalid
-                         ? "Bitte einen Wert zwischen 40 und 250 eingeben."
-                         : "Leer lassen, um das Tempo neu analysieren zu lassen. ÷2 und ×2 helfen bei halbem oder doppeltem Tempo.")
+                         ? tr("Bitte einen Wert zwischen 40 und 250 eingeben.", "Please enter a value between 40 and 250.")
+                         : tr("Leer lassen, um das Tempo neu analysieren zu lassen. ÷2 und ×2 helfen bei halbem oder doppeltem Tempo.", "Leave empty to analyze the tempo again. ÷2 and ×2 fix half or double tempo."))
                 }
 
                 Section {
                     keyGrid
                         .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
                 } header: {
-                    label("Tonart (Camelot)", edited: info.keyEdited)
+                    label(tr("Tonart (Camelot)", "Key (Camelot)"), edited: info.keyEdited)
                 } footer: {
-                    Text("A = Moll, B = Dur. Nochmal tippen entfernt die Tonart.\n\n" + exportHint)
+                    Text(tr("A = Moll, B = Dur. Nochmal tippen entfernt die Tonart.", "A = minor, B = major. Tap again to remove the key.") + "\n\n" + exportHint)
                 }
 
                 if info.hasEdits {
@@ -94,29 +106,29 @@ struct EditTagsView: View {
                             model.resetEdits(for: track)
                             dismiss()
                         } label: {
-                            Label("Korrekturen verwerfen, Tags neu lesen", systemImage: "arrow.uturn.backward")
+                            Label(tr("Korrekturen verwerfen, Tags neu lesen", "Discard corrections, read tags again"), systemImage: "arrow.uturn.backward")
                         }
                     } footer: {
-                        Text("Die Originaldatei im Sichtungsordner wird nie verändert.")
+                        Text(tr("Die Originaldatei im Sichtungsordner wird nie verändert.", "The original file in your review folder is never changed."))
                     }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle("Tags bearbeiten")
+            .navigationTitle(tr("Track bearbeiten", "Edit track"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    Button(tr("Abbrechen", "Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Sichern") { save() }
+                    Button(tr("Sichern", "Save")) { save() }
                         .fontWeight(.semibold)
                         .disabled(bpmInvalid)
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("Fertig") { focused = nil }
+                    Button(tr("Fertig", "Done")) { focused = nil }
                 }
             }
             .onAppear(perform: load)
@@ -133,7 +145,7 @@ struct EditTagsView: View {
         HStack(spacing: 6) {
             Text(text)
             if edited {
-                Text("MANUELL")
+                Text(tr("MANUELL", "MANUAL"))
                     .font(.caption2.weight(.bold))
                     .tracking(0.6)
                     .foregroundStyle(Theme.background)
@@ -196,12 +208,13 @@ struct EditTagsView: View {
         bpmText = info.bpm.map(format) ?? ""
         initialBPMText = bpmText
         camelot = info.camelot
+        note = info.note ?? ""
     }
 
     private func save() {
         // Unveränderte Eingabe behält den genauen gespeicherten Wert (keine Rundung, kein "manuell")
         let bpm = bpmText == initialBPMText ? info.bpm : parsedBPM
-        model.applyEdits(for: track, title: title, artist: artist, bpm: bpm, camelot: camelot)
+        model.applyEdits(for: track, title: title, artist: artist, bpm: bpm, camelot: camelot, note: note)
         dismiss()
     }
 

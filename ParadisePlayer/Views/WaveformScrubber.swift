@@ -22,6 +22,8 @@ struct WaveformScrubber: View {
     var cuePoints: [CuePoint] = []
     /// Hochaufgelöste Wellenform für den Zoom (optional, sonst wird die Übersicht vergrößert).
     var detail: DetailWaveform? = nil
+    /// Takt- und Schlagstriche, nur im Zoom sichtbar.
+    var beatGrid: BeatGrid? = nil
 
     var height: CGFloat = 180
 
@@ -89,7 +91,7 @@ struct WaveformScrubber: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.leading, 10).padding(.top, 14)
-                    .accessibilityLabel("Zoom zurücksetzen")
+                    .accessibilityLabel(tr("Zoom zurücksetzen", "Reset zoom"))
                 }
             }
             .contentShape(Rectangle())
@@ -99,7 +101,7 @@ struct WaveformScrubber: View {
         }
         .frame(height: height)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Wellenform und Abspielposition")
+        .accessibilityLabel(tr("Wellenform und Abspielposition", "Waveform and playback position"))
         .accessibilityAdjustableAction { direction in
             onSeek(currentTime() + (direction == .increment ? 10 : -10))
         }
@@ -149,6 +151,9 @@ struct WaveformScrubber: View {
                     drawDetail(detail, in: &context, size: size, progress: window.center, start: window.start, end: window.end)
                 } else {
                     draw(in: &context, size: size, progress: window.center, start: window.start, end: window.end)
+                }
+                if let beatGrid {
+                    drawGrid(beatGrid, in: &context, size: size, start: window.start, end: window.end)
                 }
                 if showLoudness, let loudness {
                     drawLoudness(loudness, in: &context, size: size, start: window.start, end: window.end)
@@ -526,7 +531,7 @@ struct WaveformScrubber: View {
         }
 
         // Beschriftung rechts, mit dunklem Hintergrund, damit sie auf der Kurve lesbar bleibt
-        let label = String(format: "%.1f LUFS", loudness.integratedLUFS).replacingOccurrences(of: ".", with: ",")
+        let label = String(format: "%.1f LUFS", loudness.integratedLUFS).localizedDecimal
         let resolved = context.resolve(
             Text(label)
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
@@ -539,6 +544,49 @@ struct WaveformScrubber: View {
                          width: textSize.width + 10, height: textSize.height + 6)
         context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(Theme.background.opacity(0.85)))
         context.draw(resolved, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
+    }
+
+    /// Beatraster: Linien erscheinen erst, wenn sie weit genug auseinanderliegen, und blenden weich ein.
+    /// Phrasen (16 Schläge) am deutlichsten, Takte mittel, einzelne Schläge ganz fein.
+    private func drawGrid(_ grid: BeatGrid, in context: inout GraphicsContext, size: CGSize, start: Double, end: Double) {
+        guard duration > 0, grid.period > 0 else { return }
+        let t0 = start * duration
+        let t1 = end * duration
+        let pointsPerSecond = Double(size.width) / max(0.001, t1 - t0)
+        let beatSpacing = grid.period * pointsPerSecond
+
+        // Unter 5 Punkten Abstand unsichtbar, ab 14 Punkten voll da
+        func fade(_ spacing: Double) -> Double { min(1, max(0, (spacing - 5) / 9)) }
+        let beatAlpha = fade(beatSpacing) * 0.12
+        let barAlpha = fade(beatSpacing * 4) * 0.24
+        let phraseAlpha = fade(beatSpacing * 16) * 0.45
+        guard phraseAlpha > 0.005 else { return }
+
+        let step = beatAlpha > 0.005 ? 1 : (barAlpha > 0.005 ? 4 : 16)
+        var k = Int(((max(0, t0) - grid.origin) / grid.period).rounded(.down))
+        k -= ((k % step) + step) % step
+
+        var beats = Path(), bars = Path(), phrases = Path()
+        while true {
+            let t = grid.time(ofBeat: k)
+            if t > min(t1, duration) { break }
+            if t >= 0 {
+                let x = CGFloat((t - t0) * pointsPerSecond)
+                let position = ((k % 16) + 16) % 16
+                if position == 0 {
+                    phrases.move(to: CGPoint(x: x, y: 0)); phrases.addLine(to: CGPoint(x: x, y: size.height))
+                } else if position % 4 == 0 {
+                    bars.move(to: CGPoint(x: x, y: 0)); bars.addLine(to: CGPoint(x: x, y: size.height))
+                } else {
+                    beats.move(to: CGPoint(x: x, y: 0)); beats.addLine(to: CGPoint(x: x, y: size.height))
+                }
+            }
+            k += step
+        }
+        let color = Theme.text
+        if beatAlpha > 0.005 { context.stroke(beats, with: .color(color.opacity(beatAlpha)), lineWidth: 1) }
+        if barAlpha > 0.005 { context.stroke(bars, with: .color(color.opacity(barAlpha)), lineWidth: 1) }
+        context.stroke(phrases, with: .color(color.opacity(phraseAlpha)), lineWidth: 1.5)
     }
 
     /// Senkrechte Linien mit Etikett für BEAT, BREAK, DROP und OUTRO im Ausschnitt.

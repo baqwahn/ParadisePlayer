@@ -14,49 +14,49 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Startposition", selection: $model.settings.startMode) {
+                    Picker(tr("Startposition", "Start position"), selection: $model.settings.startMode) {
                         ForEach(StartMode.allCases) { Text($0.label).tag($0) }
                     }
-                    Picker("Sprungweite", selection: $model.settings.jumpBeats) {
-                        Text("8 Beats").tag(8)
-                        Text("16 Beats").tag(16)
-                        Text("32 Beats").tag(32)
+                    Picker(tr("Sprungweite", "Jump length"), selection: $model.settings.jumpBeats) {
+                        Text(tr("8 Beats", "8 beats")).tag(8)
+                        Text(tr("16 Beats", "16 beats")).tag(16)
+                        Text(tr("32 Beats", "32 beats")).tag(32)
                     }
-                    Picker("Pitch-Bereich", selection: $model.settings.pitchRange) {
+                    Picker(tr("Pitch-Bereich", "Pitch range"), selection: $model.settings.pitchRange) {
                         Text("± 8 %").tag(8.0)
                         Text("± 16 %").tag(16.0)
                     }
-                    Toggle("Am Trackende weiter", isOn: $model.settings.autoPlayNext)
+                    Toggle(tr("Am Trackende weiter", "Continue at end of track"), isOn: $model.settings.autoPlayNext)
                         .tint(Theme.toggleTint)
                 } header: {
-                    Text("Wiedergabe")
+                    Text(tr("Wiedergabe", "Playback"))
                 } footer: {
-                    Text("Ohne BPM-Wert springt die App 10 Sekunden statt der eingestellten Beats.")
+                    Text(tr("Ohne BPM-Wert springt die App 10 Sekunden statt der eingestellten Beats.", "Without a BPM value the app jumps 10 seconds instead of the selected beats."))
                 }
 
                 Section {
-                    Picker("Bewertung", selection: $model.settings.ratingStyle) {
+                    Picker(tr("Bewertung", "Rating"), selection: $model.settings.ratingStyle) {
                         ForEach(RatingStyle.allCases) { Text($0.label).tag($0) }
                     }
                 } header: {
-                    Text("Bewertung")
+                    Text(tr("Bewertung", "Rating"))
                 } footer: {
                     Text(model.settings.ratingStyle == .heart
-                        ? "Herz an oder aus. Tracks ohne Herz bleiben in der Liste, aussortiert wird nur über den Papierkorb. Tracks mit 4 oder 5 Sternen erscheinen mit Herz."
-                        : "Erneutes Tippen auf denselben Stern entfernt die Bewertung. Herzen erscheinen hier als 5 Sterne.")
+                        ? tr("Herz an oder aus. Tracks ohne Herz bleiben in der Liste, aussortiert wird nur über den Papierkorb. Tracks mit 4 oder 5 Sternen erscheinen mit Herz.", "Heart on or off. Tracks without a heart stay in the list, tracks are only removed via the trash. Tracks with 4 or 5 stars show a heart.")
+                        : tr("Erneutes Tippen auf denselben Stern entfernt die Bewertung. Herzen erscheinen hier als 5 Sterne.", "Tapping the same star again removes the rating. Hearts show up as 5 stars here."))
                 }
 
                 Section {
-                    Picker("Tempobereich", selection: $model.settings.minBPM) {
+                    Picker(tr("Tempobereich", "Tempo range"), selection: $model.settings.minBPM) {
                         Text("70–140").tag(70.0)
                         Text("80–160").tag(80.0)
                         Text("85–170").tag(85.0)
                         Text("90–180").tag(90.0)
                     }
                 } header: {
-                    Text("BPM-Analyse")
+                    Text(tr("BPM-Analyse", "BPM analysis"))
                 } footer: {
-                    Text("Gilt nur für Tracks ohne BPM-Tag. Werte aus den Tags (z. B. von Mixed In Key) haben immer Vorrang.")
+                    Text(tr("Gilt nur für Tracks ohne BPM-Tag. Werte aus den Tags (z. B. von Mixed In Key) haben immer Vorrang.", "Only applies to tracks without a BPM tag. Values from tags (e.g. from Mixed In Key) always take priority."))
                 }
 
                 Section {
@@ -66,34 +66,36 @@ struct SettingsView: View {
                         }
                     } label: {
                         HStack {
-                            Text("Farben")
+                            Text(tr("Farben", "Colors"))
                             Spacer()
                             PaletteSwatches(palette: model.settings.waveformPalette)
                         }
                     }
                     .pickerStyle(.navigationLink)
-                    Toggle("Abschnitte anzeigen", isOn: $model.settings.showCuePoints)
+                    Toggle(tr("Abschnitte anzeigen", "Show sections"), isOn: $model.settings.showCuePoints)
+                        .tint(Theme.toggleTint)
+                    Toggle(tr("Beatraster im Zoom", "Beat grid when zoomed"), isOn: $model.settings.showBeatGrid)
                         .tint(Theme.toggleTint)
                 } header: {
-                    Text("Wellenform")
+                    Text(tr("Wellenform", "Waveform"))
                 } footer: {
-                    Text("Bass, Mitten und Höhen in eigenen Farben. Die vierte Farbe ist die LUFS-Linie. Abschnitte markieren automatisch BEAT, BREAK, DROP und OUTRO. Lange auf die Sprungtasten drücken springt zum nächsten Abschnitt, auch wenn die Marker ausgeblendet sind.")
+                    Text(tr("Bass, Mitten und Höhen in eigenen Farben. Die vierte Farbe ist die LUFS-Linie. Abschnitte markieren automatisch BEAT, BREAK, DROP und OUTRO. Lange auf die Sprungtasten drücken springt zum nächsten Abschnitt, auch wenn die Marker ausgeblendet sind.", "Bass, mids and highs in their own colors. The fourth color is the LUFS line. Sections mark BEAT, BREAK, DROP and OUTRO automatically. Long-press the jump buttons to jump to the next section, even when the markers are hidden."))
                 }
 
                 Section {
-                    Picker("Ziel-Lautheit", selection: $model.settings.loudnessTarget) {
+                    Picker(tr("Ziel-Lautheit", "Target loudness"), selection: $model.settings.loudnessTarget) {
                         Text("−9 LUFS (Club)").tag(-9.0)
                         Text("−12 LUFS (Radio)").tag(-12.0)
                         Text("−14 LUFS (Spotify, YouTube)").tag(-14.0)
                         Text("−16 LUFS (Apple Music)").tag(-16.0)
                         Text("−23 LUFS (EBU R 128)").tag(-23.0)
                     }
-                    Toggle("LUFS-Verlauf in der Wellenform", isOn: $model.settings.showLoudnessCurve)
+                    Toggle(tr("LUFS-Verlauf in der Wellenform", "LUFS curve in the waveform"), isOn: $model.settings.showLoudnessCurve)
                         .tint(Theme.toggleTint)
                 } header: {
-                    Text("Lautheit")
+                    Text(tr("Lautheit", "Loudness"))
                 } footer: {
-                    Text("Gemessen nach ITU-R BS.1770. Die App zeigt an, um wie viel ein Track auf das Ziel angehoben oder abgesenkt werden müsste. True Peak über −1 dBTP wird rot markiert, Übersteuerungen erscheinen in der Wellenform als rote Striche.")
+                    Text(tr("Gemessen nach ITU-R BS.1770. Die App zeigt an, um wie viel ein Track auf das Ziel angehoben oder abgesenkt werden müsste. True Peak über −1 dBTP wird rot markiert, Übersteuerungen erscheinen in der Wellenform als rote Striche.", "Measured according to ITU-R BS.1770. The app shows how much a track would need to be raised or lowered to reach the target. True peak above −1 dBTP is marked red, clipping shows up as red lines in the waveform."))
                 }
 
                 Section {
@@ -101,9 +103,9 @@ struct SettingsView: View {
                     previewPicker("Break", selection: $model.settings.previewBreak)
                     previewPicker("Drop", selection: $model.settings.previewDrop)
                 } header: {
-                    Text("Vorhören")
+                    Text(tr("Vorhören", "Preview"))
                 } footer: {
-                    Text("Spielt jeden Track automatisch an Intro, Break und Drop an und geht dann zum nächsten. Ohne erkannte Abschnitte werden feste Stellen genutzt (40 % und 70 % der Laufzeit). Einschalten über „Vorhören“ unter der Wellenform.")
+                    Text(tr("Spielt jeden Track automatisch an Intro, Break und Drop an und geht dann zum nächsten. Ohne erkannte Abschnitte werden feste Stellen genutzt (40 % und 70 % der Laufzeit). Einschalten über „Vorhören“ unter der Wellenform.", "Plays each track briefly at the intro, break and drop, then moves on to the next one. Without detected sections, fixed positions are used (40 % and 70 % of the duration). Turn it on with “Preview” below the waveform."))
                 }
 
                 Section {
@@ -111,7 +113,7 @@ struct SettingsView: View {
                         CategoriesView()
                     } label: {
                         HStack {
-                            Text("Kategorien verwalten")
+                            Text(tr("Kategorien verwalten", "Manage categories"))
                             Spacer()
                             HStack(spacing: 3) {
                                 ForEach(model.settings.categories.prefix(6)) { category in
@@ -124,14 +126,14 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    Text("Kategorien")
+                    Text(tr("Kategorien", "Categories"))
                 } footer: {
-                    Text("Eigene Kategorien zum Einsortieren, z. B. Radio-Channels oder DJ-Sets. Zuordnen im Player oder lange auf einen Track in der Liste drücken.")
+                    Text(tr("Eigene Kategorien zum Einsortieren, z. B. Radio-Channels oder DJ-Sets. Zuordnen im Player oder lange auf einen Track in der Liste drücken.", "Your own categories for sorting, e.g. radio channels or DJ sets. Assign them in the player or long-press a track in the list."))
                 }
 
                 Section {
                     let count = model.exportCandidates.count
-                    LabeledContent(model.settings.ratingStyle == .heart ? "Tracks mit Herz" : "Tracks mit 5 Sternen",
+                    LabeledContent(model.settings.ratingStyle == .heart ? tr("Tracks mit Herz", "Tracks with heart") : tr("Tracks mit 5 Sternen", "Tracks with 5 stars"),
                                    value: "\(count)")
                     if let progress = model.exportProgress {
                         HStack(spacing: 10) {
@@ -142,10 +144,10 @@ struct SettingsView: View {
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     } else {
-                        Button("Auswahl exportieren") { confirmExport = true }
+                        Button(tr("Auswahl exportieren", "Export selection")) { confirmExport = true }
                             .disabled(count == 0)
                         if !model.settings.categories.isEmpty {
-                            Button("Nach Kategorien exportieren (\(model.categoryExportCandidates.count))") {
+                            Button(tr("Nach Kategorien exportieren (\(model.categoryExportCandidates.count))", "Export by category (\(model.categoryExportCandidates.count))")) {
                                 confirmCategoryExport = true
                             }
                             .disabled(model.categoryExportCandidates.isEmpty)
@@ -157,60 +159,60 @@ struct SettingsView: View {
                 } header: {
                     Text("Export")
                 } footer: {
-                    Text("Legt die Tracks im Unterordner „_Auswahl“ deines Musikordners ab. Bereits vorhandene Dateien werden übersprungen. Tracks, die nur in iCloud liegen, werden dafür vorher geladen. In der App korrigierte Titel, Interpreten, BPM und Tonarten werden in die exportierte Datei geschrieben (MP3 und M4A, bei M4A ohne Tonart). Auch bei schon vorhandenen Dateien.")
+                    Text(tr("Legt die Tracks im Unterordner „_Auswahl“ deines Musikordners ab. Bereits vorhandene Dateien werden übersprungen. Tracks, die nur in iCloud liegen, werden dafür vorher geladen. In der App korrigierte Titel, Interpreten, BPM und Tonarten werden in die exportierte Datei geschrieben (MP3 und M4A, bei M4A ohne Tonart), bei MP3 auch die Bewertung. Auch bei schon vorhandenen Dateien.", "Puts the tracks into the “_Selection” subfolder of your music folder. Files that are already there are skipped. Tracks stored only in iCloud are downloaded first. Titles, artists, BPM and keys corrected in the app are written to the exported file (MP3 and M4A, M4A without key), for MP3 also the rating. This also applies to files that are already there."))
                 }
 
                 Section {
                     if let name = model.folder.rootURL?.lastPathComponent {
-                        LabeledContent("Ordner", value: name)
+                        LabeledContent(tr("Ordner", "Folder"), value: name)
                     }
-                    Button("Papierkorb leeren", role: .destructive) { confirmEmptyTrash = true }
+                    Button(tr("Papierkorb leeren", "Empty trash"), role: .destructive) { confirmEmptyTrash = true }
                     if let trashMessage {
                         Text(trashMessage).foregroundStyle(Theme.textSecondary)
                     }
                 } header: {
-                    Text("Papierkorb")
+                    Text(tr("Papierkorb", "Trash"))
                 } footer: {
-                    Text("Aussortierte Tracks landen im Unterordner „_Papierkorb“ deines Musikordners und können dort bis zum Leeren wiederhergestellt werden.")
+                    Text(tr("Aussortierte Tracks landen im Unterordner „_Papierkorb“ deines Musikordners und können dort bis zum Leeren wiederhergestellt werden.", "Removed tracks go to the “_Trash” subfolder of your music folder and can be restored from there until you empty it."))
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle("Einstellungen")
+            .navigationTitle(tr("Einstellungen", "Settings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Fertig") { dismiss() }
+                    Button(tr("Fertig", "Done")) { dismiss() }
                 }
             }
-            .confirmationDialog("\(model.exportCandidates.count) Tracks nach „_Auswahl“ exportieren", isPresented: $confirmExport, titleVisibility: .visible) {
-                Button("Kopieren") {
+            .confirmationDialog(tr("\(model.exportCandidates.count) Tracks nach „_Auswahl“ exportieren", "Export \(model.exportCandidates.count) tracks to “_Selection”"), isPresented: $confirmExport, titleVisibility: .visible) {
+                Button(tr("Kopieren", "Copy")) {
                     exportMessage = nil
                     Task { exportMessage = await model.exportSelection(move: false) }
                 }
-                Button("Verschieben") {
+                Button(tr("Verschieben", "Move")) {
                     exportMessage = nil
                     Task { exportMessage = await model.exportSelection(move: true) }
                 }
-                Button("Abbrechen", role: .cancel) {}
+                Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
             } message: {
-                Text("Kopieren lässt die Tracks zusätzlich in der Liste. Verschieben nimmt sie aus der Liste heraus.")
+                Text(tr("Kopieren lässt die Tracks zusätzlich in der Liste. Verschieben nimmt sie aus der Liste heraus.", "Copy keeps the tracks in the list as well. Move removes them from the list."))
             }
-            .confirmationDialog("\(model.categoryExportCandidates.count) Tracks nach Kategorien exportieren", isPresented: $confirmCategoryExport, titleVisibility: .visible) {
-                Button("Kopieren") {
+            .confirmationDialog(tr("\(model.categoryExportCandidates.count) Tracks nach Kategorien exportieren", "Export \(model.categoryExportCandidates.count) tracks by category"), isPresented: $confirmCategoryExport, titleVisibility: .visible) {
+                Button(tr("Kopieren", "Copy")) {
                     exportMessage = nil
                     Task { exportMessage = await model.exportCategories(move: false) }
                 }
-                Button("Verschieben") {
+                Button(tr("Verschieben", "Move")) {
                     exportMessage = nil
                     Task { exportMessage = await model.exportCategories(move: true) }
                 }
-                Button("Abbrechen", role: .cancel) {}
+                Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
             } message: {
-                Text("Jede Kategorie bekommt einen eigenen Ordner in „_Auswahl“. Tracks mit mehreren Kategorien landen in jedem dieser Ordner.")
+                Text(tr("Jede Kategorie bekommt einen eigenen Ordner in „_Auswahl“. Tracks mit mehreren Kategorien landen in jedem dieser Ordner.", "Each category gets its own folder in “_Selection”. Tracks with several categories end up in each of these folders."))
             }
-            .confirmationDialog("Alle Dateien im Papierkorb endgültig löschen?", isPresented: $confirmEmptyTrash, titleVisibility: .visible) {
-                Button("Endgültig löschen", role: .destructive) {
+            .confirmationDialog(tr("Alle Dateien im Papierkorb endgültig löschen?", "Permanently delete all files in the trash?"), isPresented: $confirmEmptyTrash, titleVisibility: .visible) {
+                Button(tr("Endgültig löschen", "Delete permanently"), role: .destructive) {
                     trashMessage = model.emptyTrash()
                 }
             }
@@ -222,7 +224,7 @@ extension SettingsView {
     /// Auswahl der Etappendauer: Aus, 10, 15, 20, 30 Sekunden
     func previewPicker(_ title: String, selection: Binding<Int>) -> some View {
         Picker(title, selection: selection) {
-            Text("Aus").tag(0)
+            Text(tr("Aus", "Off")).tag(0)
             Text("10 s").tag(10)
             Text("15 s").tag(15)
             Text("20 s").tag(20)

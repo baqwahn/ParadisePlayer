@@ -28,6 +28,7 @@ struct PlayerView: View {
                 palette: model.settings.waveformPalette,
                 cuePoints: model.settings.showCuePoints ? model.cuePoints : [],
                 detail: model.detailWaveform,
+                beatGrid: model.settings.showBeatGrid ? model.beatGrid : nil,
                 height: isCompact ? 165 : 180
             )
 
@@ -48,11 +49,11 @@ struct PlayerView: View {
 
     private var statusText: String? {
         switch model.loadState {
-        case .downloading: "Lädt aus iCloud …"
-        case .loading: model.waveform == nil && model.currentTrack != nil ? "Wird geladen …" : nil
-        case .ready: model.waveform == nil ? "Wellenform wird berechnet …" : nil
-        case .failed: "Laden fehlgeschlagen"
-        case .idle: model.currentTrack == nil ? "Track aus der Liste wählen" : nil
+        case .downloading: tr("Lädt aus iCloud …", "Downloading from iCloud …")
+        case .loading: model.waveform == nil && model.currentTrack != nil ? tr("Wird geladen …", "Loading …") : nil
+        case .ready: model.waveform == nil ? tr("Wellenform wird berechnet …", "Calculating waveform …") : nil
+        case .failed: tr("Laden fehlgeschlagen", "Loading failed")
+        case .idle: model.currentTrack == nil ? tr("Track aus der Liste wählen", "Choose a track from the list") : nil
         }
     }
 
@@ -69,7 +70,7 @@ struct PlayerView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Titel über die volle Breite, bis zu zwei Zeilen, bei Bedarf etwas kleiner
-            Text(model.currentTrack.map { model.title(for: $0) } ?? "Kein Track gewählt")
+            Text(model.currentTrack.map { model.title(for: $0) } ?? tr("Kein Track gewählt", "No track selected"))
                 .font(Theme.title(24))
                 .tracking(-0.5)
                 .foregroundStyle(Theme.text)
@@ -91,8 +92,21 @@ struct PlayerView: View {
                 }
             }
             .frame(minHeight: 30)
+
+            // Eigene Notiz zum Track
+            if let note = model.currentInfo?.note {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "note.text")
+                        .font(.caption)
+                        .foregroundStyle(Theme.neonPink)
+                    Text(note)
+                        .font(.subheadline.italic())
+                        .foregroundStyle(Theme.textBody)
+                        .lineLimit(2)
+                }
+            }
         }
-        // Langes Drücken auf Titel, Interpret oder BPM öffnet das Bearbeiten-Fenster
+        // Langes Drücken auf Titel, Interpret, BPM oder Notiz öffnet das Bearbeiten-Fenster
         .contentShape(Rectangle())
         .onLongPressGesture(minimumDuration: 0.45) {
             guard let track = model.currentTrack else { return }
@@ -113,15 +127,19 @@ struct PlayerView: View {
                     LoudnessChip(label: "TP", value: String(format: "%+.1f", tp), critical: info.isPeakCritical)
                 }
                 LoudnessChip(
-                    label: "Ziel \(Int(target))",
-                    value: abs(correction) < 0.05 ? "±0,0 dB" : String(format: "%+.1f dB", correction),
+                    label: tr("Ziel \(Int(target))", "Target \(Int(target))"),
+                    value: abs(correction) < 0.05 ? tr("±0,0 dB", "±0.0 dB") : String(format: "%+.1f dB", correction),
                     critical: false
                 )
+                // Nur als Warnung: Bitrate unter 320 kbps
+                if let quality = info.quality, quality.isLowBitrate, let bitrate = quality.bitrate {
+                    LoudnessChip(label: quality.format, value: "\(bitrate) kbps", critical: true)
+                }
                 Spacer(minLength: 0)
             }
             .padding(.top, -6)
         } else if model.currentTrack != nil, model.loadState == .ready {
-            Text("Lautheit wird gemessen …")
+            Text(tr("Lautheit wird gemessen …", "Measuring loudness …"))
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, -6)
@@ -138,7 +156,7 @@ struct PlayerView: View {
                     .font(Theme.title(22))
                     .monospacedDigit()
                     .foregroundStyle(Theme.text)
-                Text(model.currentInfo?.bpmEdited == true ? "BPM · MANUELL" : model.currentInfo?.bpmFromTag == true ? "BPM · TAG" : "BPM · ANALYSE")
+                Text(model.currentInfo?.bpmEdited == true ? tr("BPM · MANUELL", "BPM · MANUAL") : model.currentInfo?.bpmFromTag == true ? "BPM · TAG" : tr("BPM · ANALYSE", "BPM · ANALYSIS"))
                     .font(.caption2.weight(.semibold))
                     .tracking(0.8)
                     .foregroundStyle(Theme.textSecondary)
@@ -186,7 +204,7 @@ struct PlayerView: View {
         return Button { model.previewMode.toggle() } label: {
             HStack(spacing: 5) {
                 Image(systemName: on ? "forward.fill" : "forward")
-                Text("Vorhören")
+                Text(tr("Vorhören", "Preview"))
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(on ? Theme.background : Theme.text)
@@ -197,7 +215,7 @@ struct PlayerView: View {
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: on)
-        .accessibilityLabel("Vorhören")
+        .accessibilityLabel(tr("Vorhören", "Preview"))
         .accessibilityValue(on ? "an" : "aus")
     }
 
@@ -216,24 +234,24 @@ struct PlayerView: View {
                         .background(Capsule().fill(current ? Theme.neonPink : Theme.surfaceRaised))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Zu \(stage.label) springen")
+                .accessibilityLabel(tr("Zu \(stage.label) springen", "Jump to \(stage.label)"))
             }
 
             Spacer(minLength: 4)
 
             if model.previewStage != nil {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    Text("noch \(Int(model.previewRemaining.rounded(.up))) s")
+                    Text(tr("noch \(Int(model.previewRemaining.rounded(.up))) s", "\(Int(model.previewRemaining.rounded(.up))) s left"))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(Theme.textSecondary)
                 }
-                Button("Ganz hören") { model.previewListenFully() }
+                Button(tr("Ganz hören", "Play full")) { model.previewListenFully() }
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.text)
                     .padding(.leading, 4)
             } else if model.previewSuspended {
-                Text("ganzer Track")
+                Text(tr("ganzer Track", "full track"))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -283,8 +301,10 @@ struct PlayerView: View {
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: sectionJumpTrigger)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(forward ? "Vorspringen" : "Zurückspringen")
-        .accessibilityHint("Lange drücken springt zum \(forward ? "nächsten" : "vorherigen") Abschnitt")
+        .accessibilityLabel(forward ? tr("Vorspringen", "Jump forward") : tr("Zurückspringen", "Jump back"))
+        .accessibilityHint(forward
+                ? tr("Lange drücken springt zum nächsten Abschnitt", "Long-press to jump to the next section")
+                : tr("Lange drücken springt zum vorherigen Abschnitt", "Long-press to jump to the previous section"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { model.jump(forward: forward) }
     }
@@ -306,7 +326,7 @@ struct PlayerView: View {
             .buttonStyle(CircleIconButtonStyle(size: 40, filled: engine.keyLock, fillColor: Theme.neonPink))
             .sensoryFeedback(.selection, trigger: engine.keyLock)
             .accessibilityLabel("Key Lock")
-            .accessibilityValue(engine.keyLock ? "an, Tonart bleibt gleich" : "aus, Tonhöhe ändert sich mit dem Tempo")
+            .accessibilityValue(engine.keyLock ? tr("an, Tonart bleibt gleich", "on, key stays the same") : tr("aus, Tonhöhe ändert sich mit dem Tempo", "off, pitch changes with the tempo"))
 
             Slider(value: $engine.pitchPercent, in: -range...range, step: 0.1)
                 .tint(Theme.neonPink)
@@ -325,21 +345,21 @@ struct PlayerView: View {
 
             Button("0") { engine.pitchPercent = 0 }
                 .buttonStyle(CircleIconButtonStyle(size: 40))
-                .accessibilityLabel("Tempo zurücksetzen")
+                .accessibilityLabel(tr("Tempo zurücksetzen", "Reset tempo"))
         }
     }
 
     /// Kurzer Hinweis unter dem Prozentwert: bei offenem Schloss die Tonhöhenverschiebung in Halbtönen.
     private func pitchInfo(percent: Double, keyLock: Bool) -> String {
-        if keyLock { return "Tonart bleibt" }
+        if keyLock { return tr("Tonart bleibt", "Key stays") }
         let semitones = 12 * log2(1 + percent / 100)
-        return "Tonhöhe " + Self.decimal(semitones, signed: true) + " HT"
+        return tr("Tonhöhe ", "Pitch ") + Self.decimal(semitones, signed: true) + tr(" HT", " st")
     }
 
     private static func decimal(_ value: Double, signed: Bool) -> String {
         var rounded: Double = (value * 10).rounded() / 10
         if rounded == 0 { rounded = 0 } // −0,0 vermeiden
-        let text = String(format: signed ? "%+.1f" : "%.1f", locale: Locale(identifier: "de_DE"), rounded)
+        let text = String(format: signed ? "%+.1f" : "%.1f", locale: L10n.locale, rounded)
         return rounded == 0 ? text.replacingOccurrences(of: "+", with: "±") : text
     }
 
@@ -372,7 +392,7 @@ struct PlayerView: View {
                         .buttonStyle(.plain)
                         .sensoryFeedback(.selection, trigger: on)
                         .accessibilityLabel(category.name)
-                        .accessibilityValue(on ? "zugeordnet" : "nicht zugeordnet")
+                        .accessibilityValue(on ? tr("zugeordnet", "assigned") : tr("nicht zugeordnet", "not assigned"))
                     }
                 }
             }
@@ -396,7 +416,7 @@ struct PlayerView: View {
                         .animation(.spring(response: 0.25, dampingFraction: 0.5), value: hearted)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(hearted ? "Herz entfernen" : "Herz vergeben")
+                .accessibilityLabel(hearted ? tr("Herz entfernen", "Remove heart") : tr("Herz vergeben", "Add heart"))
             } else {
                 ForEach(1...5, id: \.self) { star in
                     Button { model.rate(star) } label: {
@@ -407,7 +427,7 @@ struct PlayerView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(star) Sterne")
+                    .accessibilityLabel(tr("\(star) Sterne", "\(star) stars"))
                 }
             }
 
@@ -424,7 +444,7 @@ struct PlayerView: View {
                 Image(systemName: "trash.fill").foregroundStyle(Theme.danger)
             }
             .buttonStyle(CircleIconButtonStyle(size: 44))
-            .accessibilityLabel("In den Papierkorb")
+            .accessibilityLabel(tr("In den Papierkorb", "Move to trash"))
         }
         .sensoryFeedback(.selection, trigger: rating)
         .disabled(model.currentTrack == nil)
@@ -466,7 +486,7 @@ struct LoudnessChip: View {
                 .font(.caption2.weight(.semibold))
                 .tracking(0.6)
                 .foregroundStyle(critical ? Theme.danger : Theme.textSecondary)
-            Text(value.replacingOccurrences(of: ".", with: ","))
+            Text(value.localizedDecimal)
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(critical ? Theme.danger : Theme.text)
         }

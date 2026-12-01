@@ -6,8 +6,8 @@ nonisolated enum FileAccessError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .accessDenied: "Kein Zugriff auf den Ordner. Bitte den Ordner erneut auswählen."
-        case .downloadTimeout: "Der Download aus iCloud hat zu lange gedauert. Bitte Verbindung prüfen."
+        case .accessDenied: tr("Kein Zugriff auf den Ordner. Bitte den Ordner erneut auswählen.", "No access to the folder. Please select the folder again.")
+        case .downloadTimeout: tr("Der Download aus iCloud hat zu lange gedauert. Bitte Verbindung prüfen.", "The download from iCloud took too long. Please check your connection.")
         }
     }
 }
@@ -19,8 +19,10 @@ nonisolated enum FileAccessError: LocalizedError {
 /// und lädt sie erst beim Abspielen. Die nächsten Tracks werden im Hintergrund vorgeladen.
 nonisolated enum ICloudFiles {
     static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "wave", "aif", "aiff", "aifc", "flac", "caf", "alac"]
-    static let trashFolderName = "_Papierkorb"
-    static let exportFolderName = "_Auswahl"
+    /// Ordnernamen in der App-Sprache. Beim Einlesen werden beide Sprachvarianten übersprungen.
+    static let trashFolderName = tr("_Papierkorb", "_Trash")
+    static let exportFolderName = tr("_Auswahl", "_Selection")
+    static let reservedFolderNames: Set<String> = ["_Papierkorb", "_Trash", "_Auswahl", "_Selection"]
 
     nonisolated enum ExportResult: Sendable {
         case done(URL), alreadyThere(URL)
@@ -50,7 +52,7 @@ nonisolated enum ICloudFiles {
                 let values = try? url.resourceValues(forKeys: Set(keys))
 
                 if values?.isDirectory == true {
-                    if name == trashFolderName || name == exportFolderName || name.hasPrefix(".") { enumerator.skipDescendants() }
+                    if reservedFolderNames.contains(name) || name.hasPrefix(".") { enumerator.skipDescendants() }
                     continue
                 }
 
@@ -205,7 +207,7 @@ nonisolated enum ICloudFiles {
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "Ohne Name" : cleaned
+        return cleaned.isEmpty ? tr("Ohne Name", "Untitled") : cleaned
     }
 
     /// Löscht alle Dateien im Papierkorb endgültig. Gibt die Anzahl zurück.

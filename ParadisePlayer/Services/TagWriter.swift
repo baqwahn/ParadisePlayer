@@ -10,8 +10,10 @@ nonisolated struct TagEdits: Sendable {
     var camelot: String?
     /// Tonart wurde in der App entfernt: TKEY aus der Datei löschen.
     var removeKey = false
+    /// Bewertung 1–5 (Herz = 5). nil = unbewertet, vorhandene Bewertungen in der Datei bleiben.
+    var rating: Int?
 
-    var isEmpty: Bool { title == nil && artist == nil && bpm == nil && camelot == nil && !removeKey }
+    var isEmpty: Bool { title == nil && artist == nil && bpm == nil && camelot == nil && !removeKey && rating == nil }
 
     init(info: TrackInfo) {
         if info.titleEdited { title = info.title }
@@ -21,6 +23,7 @@ nonisolated struct TagEdits: Sendable {
             camelot = info.camelot
             removeKey = info.camelot == nil
         }
+        if (1...5).contains(info.rating) { rating = info.rating }
     }
 }
 
@@ -51,8 +54,8 @@ nonisolated enum TagWriter {
                 try coordinatedWrite(url) { try writeID3(edits, to: $0) }
                 return .written
             case "m4a", "aac", "mp4":
-                try await writeMP4(edits, to: url)
-                return .written
+                // Bewertungen haben in M4A kein verbreitetes Feld
+                return try await writeMP4(edits, to: url) ? .written : .unchanged
             default:
                 return .unsupported
             }
@@ -138,7 +141,22 @@ nonisolated enum TagWriter {
                 newFrames.append(Frame(id: "TKEY", flags: [0, 0], body: textBody(key, version: version)))
             }
         }
-        frames = newFrames + frames.filter { !replaced.contains($0.id) }
+        // Bewertung als POPM ("Popularimeter"), einmal im Windows-Format (gelesen von Windows,
+        // MusicBee, Mp3tag, foobar2000 …) und einmal für Traktor. Andere POPM-Einträge bleiben.
+        var replacedRatings = Set<String>()
+        if let stars = edits.rating {
+            let windows = [0, 1, 64, 128, 196, 255][stars]
+            let traktor = stars * 51
+            for (email, value) in [(Self.popmWindows, windows), (Self.popmTraktor, traktor)] {
+                replacedRatings.insert(email)
+                newFrames.append(Frame(id: "POPM", flags: [0, 0], body: Array(email.utf8) + [0, UInt8(value)]))
+            }
+        }
+        frames = newFrames + frames.filter { frame in
+            if replaced.contains(frame.id) { return false }
+            if frame.id == "POPM", let email = Self.popmEmail(frame.body), replacedRatings.contains(email) { return false }
+            return true
+        }
 
         // Neues Tag zusammensetzen
         var tag: [UInt8] = []
@@ -163,6 +181,14 @@ nonisolated enum TagWriter {
         }
         out.append(audio)
         try out.write(to: url, options: .atomic)
+    }
+
+    static let popmWindows = "Windows Media Player 9 Series"
+    static let popmTraktor = "traktor@native-instruments.de"
+
+    private static func popmEmail(_ body: [UInt8]) -> String? {
+        guard let end = body.firstIndex(of: 0) else { return nil }
+        return String(bytes: body[..<end], encoding: .isoLatin1)
     }
 
     /// Textframe: ID3v2.4 in UTF-8, ID3v2.3 in Latin-1 oder UTF-16 mit BOM.
@@ -201,7 +227,8 @@ nonisolated enum TagWriter {
 
     /// Schreibt über Apples Bordmittel (ohne Neucodierung). Die Tonart hat in M4A kein
     /// Standardfeld, sie wird deshalb hier nicht geschrieben.
-    static func writeMP4(_ edits: TagEdits, to url: URL) async throws {
+    @discardableResult
+    static func writeMP4(_ edits: TagEdits, to url: URL) async throws -> Bool {
         let asset = AVURLAsset(url: url)
         var items = try await asset.load(.metadata)
 
@@ -221,7 +248,7 @@ nonisolated enum TagWriter {
             tempo.dataType = kCMMetadataBaseDataType_SInt16 as String
             add.append(tempo)
         }
-        guard !add.isEmpty else { return }
+        guard !add.isEmpty else { return false }
         items = items.filter { item in
             guard let id = item.identifier else { return true }
             return !remove.contains(id)
@@ -251,6 +278,7 @@ nonisolated enum TagWriter {
         try coordinatedWrite(url) { target in
             _ = try FileManager.default.replaceItemAt(target, withItemAt: temp)
         }
+        return true
     }
 
     private static func item(_ id: AVMetadataIdentifier, _ value: NSCopying & NSObjectProtocol) -> AVMutableMetadataItem {

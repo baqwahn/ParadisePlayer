@@ -22,7 +22,7 @@ struct CategoriesView: View {
                                     .frame(width: 18, height: 18)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Farbe wechseln")
+                            .accessibilityLabel(tr("Farbe wechseln", "Change color"))
 
                             TextField("Name", text: $category.name)
 
@@ -39,26 +39,26 @@ struct CategoriesView: View {
                         model.settings.categories.move(fromOffsets: from, toOffset: to)
                     }
                 } footer: {
-                    Text("Namen antippen zum Umbenennen, Farbpunkt antippen zum Wechseln der Farbe, nach links wischen zum Löschen. Beim Löschen bleiben die Tracks erhalten, nur die Zuordnung entfällt.")
+                    Text(tr("Namen antippen zum Umbenennen, Farbpunkt antippen zum Wechseln der Farbe, nach links wischen zum Löschen. Beim Löschen bleiben die Tracks erhalten, nur die Zuordnung entfällt.", "Tap a name to rename it, tap the color dot to change the color, swipe left to delete. Deleting keeps the tracks, only the assignment is removed."))
                 }
             }
 
             Section {
                 HStack(spacing: 10) {
-                    TextField("Neue Kategorie, z. B. Warm-up", text: $newName)
+                    TextField(tr("Neue Kategorie, z. B. Warm-up", "New category, e.g. Warm-up"), text: $newName)
                         .focused($newNameFocused)
                         .submitLabel(.done)
                         .onSubmit(add)
-                    Button("Hinzufügen", action: add)
+                    Button(tr("Hinzufügen", "Add"), action: add)
                         .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } header: {
-                Text("Neu")
+                Text(tr("Neu", "New"))
             }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle("Kategorien")
+        .navigationTitle(tr("Kategorien", "Categories"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !model.settings.categories.isEmpty {

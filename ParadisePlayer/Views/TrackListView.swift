@@ -23,10 +23,10 @@ struct TrackListView: View {
                         .background(Circle().fill(Theme.surfaceRaised))
                         .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
                 }
-                .accessibilityLabel("Ordner neu einlesen")
+                .accessibilityLabel(tr("Ordner neu einlesen", "Rescan folder"))
 
                 Menu {
-                    Picker("Sortierung", selection: $model.sort) {
+                    Picker(tr("Sortierung", "Sort"), selection: $model.sort) {
                         ForEach(TrackSort.allCases) { Text($0.label).tag($0) }
                     }
                 } label: {
@@ -40,9 +40,9 @@ struct TrackListView: View {
 
                 if !model.settings.categories.isEmpty {
                     Menu {
-                        Picker("Kategorie", selection: $model.categoryFilter) {
-                            Text("Alle Kategorien").tag(CategoryFilter.any)
-                            Text("Ohne Kategorie").tag(CategoryFilter.none)
+                        Picker(tr("Kategorie", "Category"), selection: $model.categoryFilter) {
+                            Text(tr("Alle Kategorien", "All categories")).tag(CategoryFilter.any)
+                            Text(tr("Ohne Kategorie", "No category")).tag(CategoryFilter.none)
                             ForEach(model.settings.categories) { category in
                                 Text(category.name).tag(CategoryFilter.category(category.id))
                             }
@@ -56,7 +56,7 @@ struct TrackListView: View {
                             .background(Circle().fill(active ? Theme.neonPink : Theme.surfaceRaised))
                             .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
                     }
-                    .accessibilityLabel("Nach Kategorie filtern")
+                    .accessibilityLabel(tr("Nach Kategorie filtern", "Filter by category"))
                 }
             }
             .padding(.horizontal, 16)
@@ -97,10 +97,10 @@ struct TrackListView: View {
         .onTapGesture { model.select(track) }
         .contextMenu {
             Button { editingTrack = track } label: {
-                Label("Tags bearbeiten", systemImage: "pencil")
+                Label(tr("Notiz und Tags", "Note and tags"), systemImage: "pencil")
             }
             if !model.settings.categories.isEmpty {
-                Section("Kategorien") {
+                Section(tr("Kategorien", "Categories")) {
                     ForEach(model.settings.categories) { category in
                         let on = model.store.info(track.id).categories.contains(category.id)
                         Button { model.toggleCategory(category.id, for: track) } label: {
@@ -118,7 +118,7 @@ struct TrackListView: View {
         .listRowSeparatorTint(Theme.border)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) { model.trash(track) } label: {
-                Label("Papierkorb", systemImage: "trash")
+                Label(tr("Papierkorb", "Trash"), systemImage: "trash")
             }
             .tint(Theme.danger)
         }
@@ -126,7 +126,7 @@ struct TrackListView: View {
             if model.settings.ratingStyle == .heart {
                 let hearted = model.store.info(track.id).isHearted
                 Button { model.toggleHeart(for: track) } label: {
-                    Label(hearted ? "Herz weg" : "Herz", systemImage: hearted ? "heart.slash" : "heart.fill")
+                    Label(hearted ? tr("Herz weg", "Remove heart") : tr("Herz", "Heart"), systemImage: hearted ? "heart.slash" : "heart.fill")
                 }
                 .tint(Theme.neonPink)
             } else {
@@ -143,16 +143,16 @@ struct TrackListView: View {
     @ViewBuilder
     private var emptyOverlay: some View {
         if model.isScanning && model.tracks.isEmpty {
-            ProgressView("Ordner wird gelesen …")
+            ProgressView(tr("Ordner wird gelesen …", "Reading folder …"))
                 .tint(Theme.text)
                 .foregroundStyle(Theme.textBody)
         } else if !model.isScanning && model.visibleTracks.isEmpty {
             ContentUnavailableView(
-                model.tracks.isEmpty ? "Keine Tracks" : "Nichts in diesem Filter",
+                model.tracks.isEmpty ? tr("Keine Tracks", "No tracks") : tr("Nichts in diesem Filter", "Nothing in this filter"),
                 systemImage: "music.note.list",
                 description: Text(model.tracks.isEmpty
-                    ? "Im gewählten Ordner wurden keine Audiodateien gefunden."
-                    : "Wähle oben einen anderen Filter.")
+                    ? tr("Im gewählten Ordner wurden keine Audiodateien gefunden.", "No audio files were found in the selected folder.")
+                    : tr("Wähle oben einen anderen Filter.", "Choose a different filter above."))
             )
             .foregroundStyle(Theme.textBody)
         }
@@ -198,11 +198,6 @@ struct TrackRow: View {
                             }
                         }
                     }
-                    if let lufs = info.lufs {
-                        Text(String(format: "%.1f LUFS", lufs).replacingOccurrences(of: ".", with: ","))
-                            .monospacedDigit()
-                            .foregroundStyle(info.isPeakCritical ? Theme.danger : Theme.textSecondary)
-                    }
                     if heartMode {
                         if info.isHearted {
                             Image(systemName: "heart.fill")
@@ -220,6 +215,34 @@ struct TrackRow: View {
                 }
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
+
+                // Format, Bitrate, Samplerate und Lautheit; unter 320 kbps orange markiert
+                if info.quality != nil || info.lufs != nil {
+                    HStack(spacing: 6) {
+                        if let quality = info.quality {
+                            HStack(spacing: 3) {
+                                if quality.isLowBitrate {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                }
+                                Text(quality.label)
+                            }
+                            .foregroundStyle(quality.isLowBitrate ? Theme.neonOrange : Theme.textSecondary)
+                        }
+                        if let lufs = info.lufs {
+                            Text(String(format: "%.1f LUFS", lufs).localizedDecimal)
+                                .foregroundStyle(info.isPeakCritical ? Theme.danger : Theme.textSecondary)
+                        }
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .lineLimit(1)
+                }
+
+                if let note = info.note {
+                    Text(note)
+                        .font(.caption.italic())
+                        .foregroundStyle(Theme.textBody)
+                        .lineLimit(1)
+                }
             }
 
             Spacer(minLength: 8)

@@ -41,6 +41,11 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
     var artistEdited = false
     var bpmEdited = false
     var keyEdited = false
+    /// Format, Bitrate, Samplerate (nil = noch nicht gelesen).
+    var quality: AudioQuality?
+    var qualityVersion = 0
+    /// Eigene Notiz, z. B. „gut als Opener“.
+    var note: String?
 
     var hasEdits: Bool { titleEdited || artistEdited || bpmEdited || keyEdited }
 
@@ -48,7 +53,7 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case title, artist, bpm, bpmFromTag, camelot, rating, tagsVersion, lufs, truePeak, categories
-        case titleEdited, artistEdited, bpmEdited, keyEdited
+        case titleEdited, artistEdited, bpmEdited, keyEdited, quality, qualityVersion, note
     }
 
     init(from decoder: Decoder) throws {
@@ -67,6 +72,9 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
         artistEdited = try c.decodeIfPresent(Bool.self, forKey: .artistEdited) ?? false
         bpmEdited = try c.decodeIfPresent(Bool.self, forKey: .bpmEdited) ?? false
         keyEdited = try c.decodeIfPresent(Bool.self, forKey: .keyEdited) ?? false
+        quality = try c.decodeIfPresent(AudioQuality.self, forKey: .quality)
+        qualityVersion = try c.decodeIfPresent(Int.self, forKey: .qualityVersion) ?? 0
+        note = try c.decodeIfPresent(String.self, forKey: .note)
     }
 
     /// True Peak über -1 dBTP gilt als kritisch (Gefahr von Übersteuerung nach Codierung).
@@ -98,16 +106,16 @@ nonisolated enum WaveformPalette: String, Codable, CaseIterable, Identifiable, S
 
     var subtitle: String {
         switch self {
-        case .sunset: "Magenta, Orange, Gelb"
-        case .classic: "Blau, Orange, Weiß (Rekordbox-Stil)"
-        case .neonNight: "Violett, Pink, Orange"
-        case .ocean: "Petrol, Pink, Weiß"
-        case .mono: "Grau- und Cremetöne"
-        case .aurora: "Petrol, Türkis, Mint"
-        case .deepSea: "Tiefblau, Blaugrün, Aqua"
-        case .triad: "Magenta, Himmelblau, Limette"
-        case .zest: "Grün, Bernstein, Limette"
-        case .noir: "Weiß, Grau, Schwarz"
+        case .sunset: tr("Magenta, Orange, Gelb", "Magenta, orange, yellow")
+        case .classic: tr("Blau, Orange, Weiß (Rekordbox-Stil)", "Blue, orange, white (Rekordbox style)")
+        case .neonNight: tr("Violett, Pink, Orange", "Violet, pink, orange")
+        case .ocean: tr("Petrol, Pink, Weiß", "Teal, pink, white")
+        case .mono: tr("Grau- und Cremetöne", "Grey and cream tones")
+        case .aurora: tr("Petrol, Türkis, Mint", "Teal, turquoise, mint")
+        case .deepSea: tr("Tiefblau, Blaugrün, Aqua", "Deep blue, blue-green, aqua")
+        case .triad: tr("Magenta, Himmelblau, Limette", "Magenta, sky blue, lime")
+        case .zest: tr("Grün, Bernstein, Limette", "Green, amber, lime")
+        case .noir: tr("Weiß, Grau, Schwarz", "White, grey, black")
         }
     }
 
@@ -165,8 +173,8 @@ nonisolated enum RatingStyle: String, Codable, CaseIterable, Identifiable, Senda
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .stars: "Sterne (1–5)"
-        case .heart: "Herz"
+        case .stars: tr("Sterne (1–5)", "Stars (1–5)")
+        case .heart: tr("Herz", "Heart")
         }
     }
 }
@@ -176,9 +184,9 @@ nonisolated enum StartMode: String, Codable, CaseIterable, Identifiable, Sendabl
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .beginning: "Anfang"
-        case .seconds30: "Nach 30 Sekunden"
-        case .quarter: "Bei 25 % der Laufzeit"
+        case .beginning: tr("Anfang", "Beginning")
+        case .seconds30: tr("Nach 30 Sekunden", "After 30 seconds")
+        case .quarter: tr("Bei 25 % der Laufzeit", "At 25 % of the duration")
         }
     }
 }
@@ -198,6 +206,7 @@ nonisolated struct AppSettings: Codable, Sendable {
     var categories: [TrackCategory] = []
     /// Abschnitts-Marker (BEAT, BREAK, DROP, OUTRO) in der Wellenform anzeigen.
     var showCuePoints = true
+    var showBeatGrid = true
     /// Vorhören: Dauer je Etappe in Sekunden, 0 = Etappe aus
     var previewIntro = 15
     var previewBreak = 15
@@ -206,7 +215,7 @@ nonisolated struct AppSettings: Codable, Sendable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints, previewIntro, previewBreak, previewDrop
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints, showBeatGrid, previewIntro, previewBreak, previewDrop
     }
 
     init(from decoder: Decoder) throws {
@@ -223,6 +232,7 @@ nonisolated struct AppSettings: Codable, Sendable {
         waveformPalette = try c.decodeIfPresent(WaveformPalette.self, forKey: .waveformPalette) ?? d.waveformPalette
         categories = try c.decodeIfPresent([TrackCategory].self, forKey: .categories) ?? d.categories
         showCuePoints = try c.decodeIfPresent(Bool.self, forKey: .showCuePoints) ?? d.showCuePoints
+        showBeatGrid = try c.decodeIfPresent(Bool.self, forKey: .showBeatGrid) ?? d.showBeatGrid
         previewIntro = try c.decodeIfPresent(Int.self, forKey: .previewIntro) ?? d.previewIntro
         previewBreak = try c.decodeIfPresent(Int.self, forKey: .previewBreak) ?? d.previewBreak
         previewDrop = try c.decodeIfPresent(Int.self, forKey: .previewDrop) ?? d.previewDrop
@@ -248,9 +258,9 @@ nonisolated enum TrackFilter: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .all: "Alle"
-        case .unrated: "Neu"
-        case .rated: "Bewertet"
+        case .all: tr("Alle", "All")
+        case .unrated: tr("Neu", "New")
+        case .rated: tr("Bewertet", "Rated")
         case .top: "4+"
         }
     }
@@ -263,9 +273,9 @@ nonisolated enum TrackFilter: String, CaseIterable, Identifiable, Sendable {
     func label(for style: RatingStyle) -> String {
         guard style == .heart else { return label }
         switch self {
-        case .all: return "Alle"
-        case .unrated: return "Neu"
-        case .rated, .top: return "Herz"
+        case .all: return tr("Alle", "All")
+        case .unrated: return tr("Neu", "New")
+        case .rated, .top: return tr("Herz", "Heart")
         }
     }
 }
@@ -277,8 +287,8 @@ nonisolated enum TrackSort: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .name: "Name"
         case .bpm: "BPM"
-        case .camelot: "Tonart"
-        case .rating: "Bewertung"
+        case .camelot: tr("Tonart", "Key")
+        case .rating: tr("Bewertung", "Rating")
         }
     }
 }

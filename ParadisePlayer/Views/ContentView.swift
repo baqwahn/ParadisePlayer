@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     @State private var showFolderPicker = false
     @State private var showSettings = false
@@ -37,8 +38,26 @@ struct ContentView: View {
                             .defersSystemGestures(on: .bottom)
                         }
                     }
+                } else if verticalSizeClass == .compact {
+                    // iPhone quer: Liste links, Player rechts zum Scrollen (wie iPad quer)
+                    GeometryReader { geo in
+                        HStack(spacing: 0) {
+                            TrackListView()
+                                .frame(width: min(400, geo.size.width * 0.42))
+                            Rectangle()
+                                .fill(Theme.border)
+                                .frame(width: 1)
+                            ScrollView {
+                                PlayerView(showEQ: $showEQ)
+                                    .padding(.bottom, 12)
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .defersSystemGestures(on: .bottom)
                 } else {
-                    // iPhone: Player über den ganzen Bildschirm, Liste als eigenes Fenster
+                    // iPhone hochkant: Player über den ganzen Bildschirm, Liste als eigenes Fenster
                     VStack(spacing: 12) {
                         PlayerView(showEQ: $showEQ)
                         Spacer(minLength: 0)
@@ -53,7 +72,7 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showFolderPicker = true } label: { Image(systemName: "folder") }
-                        .accessibilityLabel("Ordner wählen")
+                        .accessibilityLabel(tr("Ordner wählen", "Choose folder"))
                 }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
@@ -69,10 +88,14 @@ struct ContentView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Einstellungen")
+                        .accessibilityLabel(tr("Einstellungen", "Settings"))
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
+            // Beim Drehen ins Querformat ist die Liste schon sichtbar: Listenfenster schließen
+            .onChange(of: verticalSizeClass) { _, newValue in
+                if newValue == .compact, horizontalSizeClass == .compact { showList = false }
+            }
             .toolbarBackground(Theme.background, for: .navigationBar)
             .fileImporter(isPresented: $showFolderPicker, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result { model.chooseFolder(url) }
@@ -84,11 +107,11 @@ struct ContentView: View {
                 NavigationStack {
                     TrackListView()
                         .background(Theme.background)
-                        .navigationTitle("Trackliste")
+                        .navigationTitle(tr("Trackliste", "Track list"))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
-                                Button("Fertig") { showList = false }
+                                Button(tr("Fertig", "Done")) { showList = false }
                             }
                         }
                 }
@@ -102,7 +125,7 @@ struct ContentView: View {
                     .presentationDetents([.height(340)])
                     .presentationBackground(Theme.background)
             }
-            .alert("Hinweis", isPresented: Binding(
+            .alert(tr("Hinweis", "Notice"), isPresented: Binding(
                 get: { model.errorMessage != nil },
                 set: { if !$0 { model.errorMessage = nil } }
             )) {
@@ -130,11 +153,11 @@ struct ContentView: View {
                 .font(Theme.title(40))
                 .tracking(-1.5)
                 .foregroundStyle(Theme.text)
-            Text("Wähle den iCloud-Ordner mit deinen Tracks. Die App spielt direkt daraus und lädt Dateien nur bei Bedarf.")
+            Text(tr("Wähle den iCloud-Ordner mit deinen Tracks. Die App spielt direkt daraus und lädt Dateien nur bei Bedarf.", "Choose the iCloud folder with your tracks. The app plays directly from it and only downloads files when needed."))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textBody)
                 .padding(.horizontal, 32)
-            Button("Ordner wählen") { showFolderPicker = true }
+            Button(tr("Ordner wählen", "Choose folder")) { showFolderPicker = true }
                 .buttonStyle(PillButtonStyle(tint: Theme.text, foreground: Theme.background))
                 .padding(.top, 8)
             Spacer()
@@ -161,11 +184,11 @@ struct UpNextBar: View {
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.surfaceRaised))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("TRACKLISTE · \(model.visibleTracks.count)")
+                    Text(tr("TRACKLISTE · \(model.visibleTracks.count)", "TRACK LIST · \(model.visibleTracks.count)"))
                         .font(.caption2.weight(.semibold))
                         .tracking(1)
                         .foregroundStyle(Theme.textSecondary)
-                    Text(model.upcomingTrack.map { "Als Nächstes: " + model.title(for: $0) } ?? "Keine weiteren Tracks")
+                    Text(model.upcomingTrack.map { tr("Als Nächstes: ", "Up next: ") + model.title(for: $0) } ?? tr("Keine weiteren Tracks", "No more tracks"))
                         .font(.subheadline)
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)

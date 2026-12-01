@@ -46,10 +46,10 @@ struct EQView: View {
             }
 
             HStack {
-                Button("Zurücksetzen") { engine.resetEQ() }
+                Button(tr("Zurücksetzen", "Reset")) { engine.resetEQ() }
                     .buttonStyle(PillButtonStyle())
                 Spacer()
-                Button("Fertig") { dismiss() }
+                Button(tr("Fertig", "Done")) { dismiss() }
                     .buttonStyle(PillButtonStyle(tint: Theme.text, foreground: Theme.background))
             }
         }

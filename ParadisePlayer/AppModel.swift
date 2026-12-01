@@ -33,6 +33,10 @@ final class AppModel {
     @ObservationIgnored var previewTask: Task<Void, Never>?
     /// Automatisch erkannte Abschnitte (BEAT, BREAK, DROP, OUTRO) des aktuellen Tracks.
     var cuePoints: [CuePoint] = []
+    /// Beatraster des aktuellen Tracks (nil = keine BPM oder noch nicht berechnet).
+    var beatGrid: BeatGrid?
+    @ObservationIgnored private var gridTask: Task<Void, Never>?
+    @ObservationIgnored private var qualityTask: Task<Void, Never>?
     var loadState: LoadState = .idle
     var isScanning = false
     var errorMessage: String?
@@ -157,6 +161,7 @@ final class AppModel {
             detailWaveform = nil
             loudnessCurve = nil
             cuePoints = []
+            beatGrid = nil
             loadState = .idle
             Task { await reload() }
         } catch {
@@ -176,8 +181,9 @@ final class AppModel {
             tracks = try await Task.detached(priority: .userInitiated) {
                 try ICloudFiles.scan(root: root)
             }.value
+            readMissingQuality()
         } catch {
-            errorMessage = "Der Ordner konnte nicht gelesen werden: \(error.localizedDescription)"
+            errorMessage = tr("Der Ordner konnte nicht gelesen werden: \(error.localizedDescription)", "The folder could not be read: \(error.localizedDescription)")
         }
     }
 
@@ -195,6 +201,7 @@ final class AppModel {
         detailWaveform = nil
         loudnessCurve = nil
         cuePoints = []
+        beatGrid = nil
         loadState = track.isDownloaded ? .loading : .downloading
 
         let url = track.url
@@ -226,7 +233,7 @@ final class AppModel {
             } catch {
                 guard currentID == id else { return }
                 loadState = .failed
-                errorMessage = "„\(track.fileName)“ konnte nicht geladen werden: \(error.localizedDescription)"
+                errorMessage = tr("„\(track.fileName)“ konnte nicht geladen werden: \(error.localizedDescription)", "“\(track.fileName)” could not be loaded: \(error.localizedDescription)")
             }
         }
     }
@@ -270,14 +277,16 @@ final class AppModel {
     // MARK: Tags bearbeiten
 
     /// Übernimmt von Hand korrigierte Werte. Nur geänderte Felder werden als "bearbeitet" markiert.
-    func applyEdits(for track: Track, title: String, artist: String, bpm: Double?, camelot: String?) {
+    func applyEdits(for track: Track, title: String, artist: String, bpm: Double?, camelot: String?, note: String) {
         let before = store.info(track.id)
         let oldTitle = before.title ?? track.parsedTitle
         let oldArtist = before.artist ?? track.parsedArtist ?? ""
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let a = artist.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
         store.update(track.id) { info in
+            info.note = n.isEmpty ? nil : n
             if t != oldTitle {
                 info.title = t.isEmpty ? nil : t
                 info.titleEdited = !t.isEmpty
@@ -398,11 +407,12 @@ final class AppModel {
                 detailWaveform = nil
                 loudnessCurve = nil
                 cuePoints = []
+                beatGrid = nil
                 loadState = .idle
                 if let following { select(following) }
             }
         } catch {
-            errorMessage = "Verschieben in den Papierkorb fehlgeschlagen: \(error.localizedDescription)"
+            errorMessage = tr("Verschieben in den Papierkorb fehlgeschlagen: \(error.localizedDescription)", "Moving to the trash failed: \(error.localizedDescription)")
         }
     }
 
@@ -412,9 +422,33 @@ final class AppModel {
     func updateCuePoints() {
         guard let waveform, engine.duration > 0 else {
             cuePoints = []
+            beatGrid = nil
             return
         }
-        cuePoints = SectionDetector.detect(waveform: waveform, duration: engine.duration, bpm: currentInfo?.bpm)
+        let duration = engine.duration
+        let bpm = currentInfo?.bpm
+        let cues = SectionDetector.detect(waveform: waveform, duration: duration, bpm: bpm)
+        cuePoints = cues
+
+        // Beatraster im Hintergrund, danach die Abschnitte auf seine Takte einrasten
+        gridTask?.cancel()
+        guard let bpm, let detail = detailWaveform, detail.count > 1, let id = currentID else {
+            beatGrid = nil
+            return
+        }
+        let anchors = cues.map { (time: $0.time, isStart: $0.kind == .beatIn || $0.kind == .drop) }
+        gridTask = Task { [weak self] in
+            let grid = await Task.detached(priority: .utility) {
+                BeatGridDetector.detect(detail: detail, bpm: bpm, anchors: anchors)
+            }.value
+            guard let self, !Task.isCancelled, self.currentID == id else { return }
+            self.beatGrid = grid
+            if let grid {
+                self.cuePoints = cues.map {
+                    CuePoint(time: min(max(0, grid.nearestBar(to: $0.time)), duration), kind: $0.kind)
+                }
+            }
+        }
     }
 
     /// Springt zum nächsten bzw. vorherigen Abschnitt.
@@ -477,9 +511,9 @@ final class AppModel {
     /// Legt jeden Track in „_Auswahl/<Kategorie>“ ab, bei mehreren Kategorien in jeden Ordner.
     /// Beim Verschieben wird in alle bis auf den letzten Ordner kopiert und in den letzten verschoben.
     func exportCategories(move: Bool) async -> String {
-        guard let root = folder.rootURL else { return "Kein Ordner gewählt." }
+        guard let root = folder.rootURL else { return tr("Kein Ordner gewählt.", "No folder selected.") }
         let candidates = categoryExportCandidates
-        guard !candidates.isEmpty else { return "Keine Tracks mit Kategorie." }
+        guard !candidates.isEmpty else { return tr("Keine Tracks mit Kategorie.", "No tracks with a category.") }
 
         var done = 0, skipped = 0, failed = 0
         var tagStats = TagExportStats()
@@ -497,6 +531,7 @@ final class AppModel {
                 detailWaveform = nil
                 loudnessCurve = nil
                 cuePoints = []
+                beatGrid = nil
                 loadState = .idle
             }
             do {
@@ -530,9 +565,9 @@ final class AppModel {
             exportProgress = (i + 1, candidates.count)
         }
 
-        var parts = ["\(done) Dateien \(move ? "verschoben/kopiert" : "kopiert")"]
-        if skipped > 0 { parts.append("\(skipped) schon vorhanden") }
-        if failed > 0 { parts.append("\(failed) fehlgeschlagen") }
+        var parts = [move ? tr("\(done) Dateien verschoben/kopiert", "\(done) files moved/copied") : tr("\(done) Dateien kopiert", "\(done) files copied")]
+        if skipped > 0 { parts.append(tr("\(skipped) schon vorhanden", "\(skipped) already there")) }
+        if failed > 0 { parts.append(tr("\(failed) fehlgeschlagen", "\(failed) failed")) }
         return parts.joined(separator: ", ") + "." + tagStats.summary
     }
 
@@ -549,9 +584,9 @@ final class AppModel {
     /// Kopiert oder verschiebt die Auswahl in den Unterordner "_Auswahl".
     /// Nicht geladene iCloud-Dateien werden vorher heruntergeladen.
     func exportSelection(move: Bool) async -> String {
-        guard let root = folder.rootURL else { return "Kein Ordner gewählt." }
+        guard let root = folder.rootURL else { return tr("Kein Ordner gewählt.", "No folder selected.") }
         let candidates = exportCandidates
-        guard !candidates.isEmpty else { return "Keine Tracks zum Exportieren." }
+        guard !candidates.isEmpty else { return tr("Keine Tracks zum Exportieren.", "No tracks to export.") }
 
         var done = 0, skipped = 0, failed = 0
         var tagStats = TagExportStats()
@@ -568,6 +603,7 @@ final class AppModel {
                 detailWaveform = nil
                 loudnessCurve = nil
                 cuePoints = []
+                beatGrid = nil
                 loadState = .idle
             }
             do {
@@ -595,16 +631,16 @@ final class AppModel {
             exportProgress = (i + 1, candidates.count)
         }
 
-        var parts = ["\(done) \(move ? "verschoben" : "kopiert")"]
-        if skipped > 0 { parts.append("\(skipped) schon vorhanden") }
-        if failed > 0 { parts.append("\(failed) fehlgeschlagen") }
+        var parts = [move ? tr("\(done) verschoben", "\(done) moved") : tr("\(done) kopiert", "\(done) copied")]
+        if skipped > 0 { parts.append(tr("\(skipped) schon vorhanden", "\(skipped) already there")) }
+        if failed > 0 { parts.append(tr("\(failed) fehlgeschlagen", "\(failed) failed")) }
         return parts.joined(separator: ", ") + "." + tagStats.summary
     }
 
     func emptyTrash() -> String {
-        guard let root = folder.rootURL else { return "Kein Ordner gewählt." }
+        guard let root = folder.rootURL else { return tr("Kein Ordner gewählt.", "No folder selected.") }
         let count = ICloudFiles.emptyTrash(root: root)
-        return count == 0 ? "Der Papierkorb ist leer." : "\(count) Dateien endgültig gelöscht."
+        return count == 0 ? tr("Der Papierkorb ist leer.", "The trash is empty.") : tr("\(count) Dateien endgültig gelöscht.", "\(count) files permanently deleted.")
     }
 
     // MARK: Intern
@@ -640,8 +676,40 @@ final class AppModel {
         ICloudFiles.prefetch(Array(upcoming))
     }
 
+    /// Liest Format, Bitrate und Samplerate aller geladenen Tracks im Hintergrund (nur Dateikopf).
+    /// Tracks, die nur in iCloud liegen, bekommen die Angaben beim ersten Abspielen.
+    func readMissingQuality() {
+        qualityTask?.cancel()
+        let todo = tracks
+            .filter { $0.isDownloaded && store.info($0.id).qualityVersion < AudioQualityReader.version }
+            .map { (id: $0.id, url: $0.url) }
+        guard !todo.isEmpty else { return }
+        qualityTask = Task { [weak self] in
+            for start in stride(from: 0, to: todo.count, by: 25) {
+                let part = Array(todo[start..<min(start + 25, todo.count)])
+                let results = await Task.detached(priority: .background) {
+                    part.map { (id: $0.id, quality: AudioQualityReader.read(url: $0.url)) }
+                }.value
+                guard let self, !Task.isCancelled else { return }
+                for result in results {
+                    self.store.update(result.id) {
+                        $0.quality = result.quality
+                        $0.qualityVersion = AudioQualityReader.version
+                    }
+                }
+            }
+        }
+    }
+
     /// Tags lesen, Wellenform berechnen, BPM analysieren, falls kein Tag vorhanden.
     private func analyze(id: String, url: URL) async {
+        if store.info(id).qualityVersion < AudioQualityReader.version {
+            let quality = await Task.detached(priority: .utility) { AudioQualityReader.read(url: url) }.value
+            store.update(id) {
+                $0.quality = quality
+                $0.qualityVersion = AudioQualityReader.version
+            }
+        }
         if store.info(id).tagsVersion < MetadataReader.version {
             let tags = await MetadataReader.read(url: url)
             store.update(id) { info in
@@ -707,9 +775,13 @@ private struct TagExportStats {
 
     var summary: String {
         var parts: [String] = []
-        if written > 0 { parts.append("Korrigierte Tags in \(written) \(written == 1 ? "Datei" : "Dateien") geschrieben") }
-        if unsupported > 0 { parts.append("\(unsupported) ohne Tag-Korrektur (nur MP3 und M4A möglich)") }
-        if failed > 0 { parts.append("\(failed) Tag-Korrektur fehlgeschlagen") }
+        if written > 0 {
+            parts.append(written == 1
+                ? tr("Tags und Bewertung in 1 Datei geschrieben", "Tags and rating written to 1 file")
+                : tr("Tags und Bewertungen in \(written) Dateien geschrieben", "Tags and ratings written to \(written) files"))
+        }
+        if unsupported > 0 { parts.append(tr("\(unsupported) ohne Tags (nur MP3 und M4A möglich)", "\(unsupported) without tags (MP3 and M4A only)")) }
+        if failed > 0 { parts.append(tr("\(failed) Tags nicht geschrieben", "\(failed) tags not written")) }
         return parts.isEmpty ? "" : "\n" + parts.joined(separator: ", ") + "."
     }
 }
