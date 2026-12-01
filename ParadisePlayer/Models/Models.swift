@@ -66,7 +66,7 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
 
 /// Farbschema der Wellenform: Bass, Mitten, Höhen und LUFS-Linie (als Hex-Werte).
 nonisolated enum WaveformPalette: String, Codable, CaseIterable, Identifiable, Sendable {
-    case sunset, classic, neonNight, ocean, mono
+    case sunset, classic, neonNight, ocean, mono, aurora, deepSea, triad, zest, noir
     var id: String { rawValue }
 
     var label: String {
@@ -76,6 +76,11 @@ nonisolated enum WaveformPalette: String, Codable, CaseIterable, Identifiable, S
         case .neonNight: "Neon Night"
         case .ocean: "Ocean"
         case .mono: "Mono"
+        case .aurora: "Aurora"
+        case .deepSea: "Deep Sea"
+        case .triad: "Triad"
+        case .zest: "Zest"
+        case .noir: "Noir"
         }
     }
 
@@ -86,6 +91,11 @@ nonisolated enum WaveformPalette: String, Codable, CaseIterable, Identifiable, S
         case .neonNight: "Violett, Pink, Orange"
         case .ocean: "Petrol, Pink, Weiß"
         case .mono: "Grau- und Cremetöne"
+        case .aurora: "Petrol, Türkis, Mint"
+        case .deepSea: "Tiefblau, Blaugrün, Aqua"
+        case .triad: "Magenta, Himmelblau, Limette"
+        case .zest: "Grün, Bernstein, Limette"
+        case .noir: "Weiß, Grau, Schwarz"
         }
     }
 
@@ -97,6 +107,11 @@ nonisolated enum WaveformPalette: String, Codable, CaseIterable, Identifiable, S
         case .neonNight: (bass: 0x7646DD, mid: 0xF0287A, high: 0xFF7A1A, curve: 0x4FD1F5)
         case .ocean: (bass: 0x00897B, mid: 0xF0287A, high: 0xF2EFE4, curve: 0xFFD23F)
         case .mono: (bass: 0x5E5A52, mid: 0xA9A396, high: 0xF2EFE4, curve: 0xF0287A)
+        case .aurora: (bass: 0x0F9D8A, mid: 0x2EC4D6, high: 0xA8F0C6, curve: 0xF0287A)
+        case .deepSea: (bass: 0x1E40AF, mid: 0x14B8A6, high: 0xB8F3FF, curve: 0xFFD23F)
+        case .triad: (bass: 0xF54AD7, mid: 0x4AD7F5, high: 0xD7F54A, curve: 0xF2EFE4)
+        case .zest: (bass: 0x82F54A, mid: 0xF5BE4A, high: 0xD7F54A, curve: 0x4FD1F5)
+        case .noir: (bass: 0xFFFFFF, mid: 0x8E8E93, high: 0x1C1C1F, curve: 0xF0287A)
         }
     }
 }

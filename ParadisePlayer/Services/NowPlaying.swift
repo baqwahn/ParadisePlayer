@@ -1,4 +1,9 @@
+import AVFoundation
 import MediaPlayer
+import UIKit
+
+/// Zwischengespeichertes Artwork-Objekt, damit das Cover beim Aktualisieren nicht flackert.
+@MainActor private var artworkCache: (data: Data, artwork: MPMediaItemArtwork)?
 
 /// Sperrbildschirm, Kontrollzentrum, Kopfhörer- und AirPods-Tasten.
 ///
@@ -86,6 +91,58 @@ extension AppModel {
         if let key = currentInfo?.camelot { details.append(key) }
         info[MPMediaItemPropertyAlbumTitle] = details.isEmpty ? "Paradise Player" : details.joined(separator: " · ")
 
+        if let artwork = currentArtwork() {
+            info[MPMediaItemPropertyArtwork] = artwork
+        }
+
         center.nowPlayingInfo = info
+    }
+
+    // MARK: Cover
+
+    /// Lädt das Cover des Tracks im Hintergrund und aktualisiert danach den Sperrbildschirm.
+    func loadArtwork(id: String, url: URL) {
+        Task { [weak self] in
+            let data = await Task.detached(priority: .utility) {
+                await AppModel.artworkThumbnail(url: url)
+            }.value
+            guard let self, self.currentID == id else { return }
+            self.artworkData = data
+            self.updateNowPlaying()
+        }
+    }
+
+    private func currentArtwork() -> MPMediaItemArtwork? {
+        guard let data = artworkData else { return nil }
+        if let cached = artworkCache, cached.data == data { return cached.artwork }
+        guard let image = UIImage(data: data) else { return nil }
+        let artwork = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in
+            UIImage(data: data) ?? UIImage()
+        }
+        artworkCache = (data, artwork)
+        return artwork
+    }
+
+    /// Liest das eingebettete Cover (ID3 „APIC“, iTunes „covr“) und verkleinert es auf max. 600 px.
+    nonisolated static func artworkThumbnail(url: URL) async -> Data? {
+        let asset = AVURLAsset(url: url)
+        var items = (try? await asset.load(.metadata)) ?? []
+        if let formats = try? await asset.load(.availableMetadataFormats) {
+            for format in formats {
+                if let more = try? await asset.loadMetadata(for: format) { items.append(contentsOf: more) }
+            }
+        }
+        for item in items {
+            let id = item.identifier?.rawValue.lowercased() ?? ""
+            let isArtwork = item.commonKey == .commonKeyArtwork || id.contains("apic") || id.contains("covr")
+            guard isArtwork, let data = (try? await item.load(.dataValue)) ?? nil,
+                  let image = UIImage(data: data) else { continue }
+            let maxSide: CGFloat = 600
+            let scale = min(1, maxSide / max(image.size.width, image.size.height))
+            let target = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let thumbnail = image.preparingThumbnail(of: target) ?? image
+            return thumbnail.jpegData(compressionQuality: 0.85)
+        }
+        return nil
     }
 }

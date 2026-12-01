@@ -16,6 +16,8 @@ final class AppModel {
     var loudnessCurve: LoudnessResult?
     /// Hochaufgelöste Wellenform für die Zoom-Ansicht.
     var detailWaveform: DetailWaveform?
+    /// Cover aus den Tags (verkleinert, JPEG), für Sperrbildschirm und Kontrollzentrum.
+    var artworkData: Data?
     /// Automatisch erkannte Abschnitte (BEAT, BREAK, DROP, OUTRO) des aktuellen Tracks.
     var cuePoints: [CuePoint] = []
     var loadState: LoadState = .idle
@@ -138,6 +140,7 @@ final class AppModel {
             tracks = []
             currentID = nil
             waveform = nil
+            artworkData = nil
             detailWaveform = nil
             loudnessCurve = nil
             cuePoints = []
@@ -172,6 +175,7 @@ final class AppModel {
         engine.unload()
         currentID = track.id
         waveform = nil
+        artworkData = nil
         detailWaveform = nil
         loudnessCurve = nil
         cuePoints = []
@@ -196,6 +200,7 @@ final class AppModel {
                 if autoplay { engine.play() }
                 loadState = .ready
                 prefetch(after: id)
+                loadArtwork(id: id, url: playURL)
                 // Analysen erst starten, wenn die Wiedergabe stabil läuft
                 try await Task.sleep(for: .seconds(1.5))
                 await analyze(id: id, url: playURL)
@@ -282,6 +287,7 @@ final class AppModel {
             if isCurrent {
                 currentID = nil
                 waveform = nil
+                artworkData = nil
                 detailWaveform = nil
                 loudnessCurve = nil
                 cuePoints = []
@@ -378,6 +384,7 @@ final class AppModel {
                 engine.unload()
                 currentID = nil
                 waveform = nil
+                artworkData = nil
                 detailWaveform = nil
                 loudnessCurve = nil
                 cuePoints = []
@@ -444,6 +451,7 @@ final class AppModel {
                 engine.unload()
                 currentID = nil
                 waveform = nil
+                artworkData = nil
                 detailWaveform = nil
                 loudnessCurve = nil
                 cuePoints = []
