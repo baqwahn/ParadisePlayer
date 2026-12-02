@@ -248,7 +248,7 @@ nonisolated enum ICloudFiles {
 
     // MARK: Hilfsfunktionen
 
-    private static func uniqueURL(for name: String, in dir: URL) -> URL {
+    static func uniqueURL(for name: String, in dir: URL) -> URL {
         let base = (name as NSString).deletingPathExtension
         let ext = (name as NSString).pathExtension
         var candidate = dir.appendingPathComponent(name)
@@ -260,7 +260,7 @@ nonisolated enum ICloudFiles {
         return candidate
     }
 
-    private static func relativePath(of url: URL, root: URL) -> String {
+    static func relativePath(of url: URL, root: URL) -> String {
         let rootPath = root.resolvingSymlinksInPath().path(percentEncoded: false)
         let path = url.resolvingSymlinksInPath().path(percentEncoded: false)
         let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"

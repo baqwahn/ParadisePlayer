@@ -70,6 +70,32 @@ struct TrackListView: View {
                     .fixedSize()
                     .accessibilityLabel(tr("Nach Kategorie filtern", "Filter by category"))
                 }
+
+                // Ordner-Filter: nur sichtbar, wenn es Unterordner gibt
+                if !model.subfolders.isEmpty {
+                    Menu {
+                        Picker(tr("Ordner", "Folder"), selection: $model.folderFilter) {
+                            Text(tr("Alle Ordner", "All folders")).tag(String?.none)
+                            Text(tr("Nur Hauptordner", "Main folder only")).tag(String?.some(""))
+                            ForEach(model.subfolders, id: \.self) { folder in
+                                Text(folder).tag(String?.some(folder))
+                            }
+                        }
+                    } label: {
+                        let active = model.folderFilter != nil
+                        Image(systemName: active ? "folder.fill" : "folder")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(active ? Theme.background : Theme.text)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(active ? Theme.neonPink : Theme.surfaceRaised))
+                            .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel(tr("Nach Ordner filtern", "Filter by folder"))
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -148,10 +174,16 @@ struct TrackListView: View {
         .contextMenu {
             TrackMenuItems(track: track) { editingTrack = track }
         }
+        // Aufteilung (von außen nach innen): Trennlinie ab 12 pt, Hintergrund ab 16 pt, Inhalt ab 22 pt.
+        // So liegt der Hintergrund des laufenden Tracks sauber innerhalb der Trennlinien.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in -10 }
+        .alignmentGuide(.listRowSeparatorTrailing) { d in d.width + 10 }
+        .listRowInsets(EdgeInsets(top: 2, leading: 22, bottom: 2, trailing: 22))
         .listRowBackground(
             RoundedRectangle(cornerRadius: Theme.radiusField, style: .continuous)
                 .fill(isCurrent ? Theme.surfaceRaised : Color.clear)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 2)
         )
         .listRowSeparatorTint(Theme.border)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {

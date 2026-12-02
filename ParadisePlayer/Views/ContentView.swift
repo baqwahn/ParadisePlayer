@@ -161,6 +161,7 @@ struct ContentView: View {
                 NavigationStack {
                     TrackListView()
                         .background(Theme.background)
+                        .newFolderPrompt()
                         .navigationTitle(tr("Trackliste", "Track list"))
                         .inlineTitle()
                         .toolbar {
@@ -188,6 +189,8 @@ struct ContentView: View {
             } message: {
                 Text(model.errorMessage ?? "")
             }
+            // Im Listenfenster (iPhone) zeigt das Fenster selbst die Ordner-Eingabe
+            .newFolderPrompt(isActive: !showList)
             .task { await model.reloadIfNeeded() }
             .onChange(of: model.engine.isPlaying) { _, playing in
                 // Display bleibt beim Durchhören an

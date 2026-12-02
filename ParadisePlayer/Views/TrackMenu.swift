@@ -35,6 +35,30 @@ struct TrackMenuItems: View {
             }
         }
 
+        // Echte Ordner im Musikordner
+        Menu {
+            let current = model.folderPath(of: track)
+            Button { model.moveTrack(track, toFolder: "") } label: {
+                Label(tr("Hauptordner", "Main folder"), systemImage: current.isEmpty ? "checkmark" : "folder")
+            }
+            .disabled(current.isEmpty)
+            ForEach(model.subfolders, id: \.self) { folder in
+                Button { model.moveTrack(track, toFolder: folder) } label: {
+                    Label(folder, systemImage: current == folder ? "checkmark" : "folder")
+                }
+                .disabled(current == folder)
+            }
+            Divider()
+            Button {
+                model.newFolderRequest = track
+                model.showNewFolderPrompt = true
+            } label: {
+                Label(tr("Neuer Ordner …", "New folder …"), systemImage: "folder.badge.plus")
+            }
+        } label: {
+            Label(tr("In Ordner verschieben", "Move to folder"), systemImage: "folder")
+        }
+
         // Kategorien
         if !model.settings.categories.isEmpty {
             Section(tr("Kategorien", "Categories")) {
@@ -78,4 +102,36 @@ struct TrackMenuButton<Items: View>: View {
         .fixedSize()
         .accessibilityLabel(tr("Weitere Aktionen", "More actions"))
     }
+}
+
+/// Eingabefenster „Neuer Ordner“: legt den Ordner im Musikordner an und verschiebt den Track hinein.
+struct NewFolderPrompt: ViewModifier {
+    @Environment(AppModel.self) private var model
+    /// Nur anzeigen, wenn diese Ansicht gerade oben liegt (iPhone: Listenfenster vs. Hauptansicht).
+    var isActive: Bool = true
+    @State private var name = ""
+
+    func body(content: Content) -> some View {
+        content.alert(tr("Neuer Ordner", "New folder"), isPresented: Binding(
+            get: { isActive && model.showNewFolderPrompt },
+            set: { if !$0 { model.showNewFolderPrompt = false } }
+        )) {
+            TextField(tr("Name, z. B. Warm-up", "Name, e.g. Warm-up"), text: $name)
+            Button(tr("Anlegen und verschieben", "Create and move")) {
+                model.createFolderAndMove(named: name, track: model.newFolderRequest)
+                model.newFolderRequest = nil
+                name = ""
+            }
+            Button(tr("Abbrechen", "Cancel"), role: .cancel) {
+                model.newFolderRequest = nil
+                name = ""
+            }
+        } message: {
+            Text(tr("Der Ordner wird in deinem Musikordner angelegt.", "The folder is created inside your music folder."))
+        }
+    }
+}
+
+extension View {
+    func newFolderPrompt(isActive: Bool = true) -> some View { modifier(NewFolderPrompt(isActive: isActive)) }
 }

@@ -53,6 +53,12 @@ final class AppModel {
     var errorMessage: String?
     var filter: TrackFilter = .all
     var categoryFilter: CategoryFilter = .any
+    /// Unterordner des Musikordners (relative Pfade) und Ordner-Filter der Liste (nil = alle, "" = nur Hauptordner).
+    var subfolders: [String] = []
+    var folderFilter: String?
+    /// „Neuer Ordner …“ wurde im Track-Menü gewählt: Eingabefenster für diesen Track zeigen.
+    var newFolderRequest: Track?
+    var showNewFolderPrompt = false
     var sort: TrackSort = .name
 
     var settings = AppSettings.load() {
@@ -95,6 +101,7 @@ final class AppModel {
 
     var visibleTracks: [Track] {
         let filtered = tracks.filter { track in
+            if let folderFilter, folderPath(of: track) != folderFilter { return false }
             let info = store.info(track.id)
             switch categoryFilter {
             case .any: break
@@ -223,6 +230,7 @@ final class AppModel {
             }.value
             readMissingQuality()
             startPreload()
+            await refreshSubfolders()
         } catch {
             errorMessage = tr("Der Ordner konnte nicht gelesen werden: \(error.localizedDescription)", "The folder could not be read: \(error.localizedDescription)")
         }
