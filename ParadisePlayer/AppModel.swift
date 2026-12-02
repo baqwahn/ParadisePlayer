@@ -35,6 +35,8 @@ final class AppModel {
     var cuePoints: [CuePoint] = []
     /// In dieser Sitzung schon gespielte Tracks (für die Sortierung „Passend“).
     var playedIDs: Set<String> = []
+    /// Tastenkürzel „E“: Bearbeiten-Fenster für diesen Track öffnen.
+    var editRequest: Track?
     /// Beatraster des aktuellen Tracks (nil = keine BPM oder noch nicht berechnet).
     var beatGrid: BeatGrid?
     @ObservationIgnored private var gridTask: Task<Void, Never>?

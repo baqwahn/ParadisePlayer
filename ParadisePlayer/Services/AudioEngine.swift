@@ -259,9 +259,11 @@ final class AudioEngine {
     }
 
     private func configureSession() {
+        #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default)
         // Aktiviert wird erst vor dem ersten Laden, siehe activateSessionIfNeeded()
+        #endif
     }
 
     @ObservationIgnored private var sessionActive = false
@@ -272,9 +274,11 @@ final class AudioEngine {
     /// So stellt iOS die Ausgabe nicht mitten im Abspielen um (das hat geknackt).
     func activateSessionIfNeeded() async {
         guard !sessionActive else { return }
+        #if os(iOS)
         await Task.detached(priority: .userInitiated) {
             try? AVAudioSession.sharedInstance().setActive(true)
         }.value
+        #endif
         sessionActive = true
         // Engine mit dem nun gültigen Ausgabeformat neu starten
         if engine.isRunning {
@@ -285,6 +289,7 @@ final class AudioEngine {
     private func observeNotifications() {
         let center = NotificationCenter.default
 
+        #if os(iOS)
         // Kopfhörer abgezogen -> pausieren
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
@@ -300,6 +305,7 @@ final class AudioEngine {
                 if type == AVAudioSession.InterruptionType.began.rawValue { self?.pause() }
             }
         })
+        #endif
 
         // Audio-Hardware hat gewechselt, Engine wurde vom System gestoppt
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in

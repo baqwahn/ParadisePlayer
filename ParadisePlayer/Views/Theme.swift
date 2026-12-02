@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// Design-System, angelehnt an paradisehunter.de:
 /// fast schwarzer Hintergrund, cremeweiße Schrift, DM Sans für Titel,
@@ -48,7 +47,7 @@ enum Theme {
         let candidates = weight == .regular
             ? ["DMSans-Regular", "DMSans-Regular_Medium", "DM Sans"]
             : ["DMSans-Medium", "DMSans-Regular_Medium", "DMSans-Regular", "DM Sans"]
-        for name in candidates where UIFont(name: name, size: size) != nil {
+        for name in candidates where Platform.fontExists(name, size: size) {
             return .custom(name, size: size)
         }
         return .system(size: size, weight: weight)

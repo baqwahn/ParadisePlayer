@@ -1,11 +1,20 @@
 import SwiftUI
-import UIKit
 import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// iPad bzw. großes iPhone quer: Liste und Player gleichzeitig.
+    private var isRegularWidth: Bool { horizontalSizeClass == .regular }
+    /// iPhone quer.
+    private var isCompactHeight: Bool { verticalSizeClass == .compact }
+    #else
+    // Mac: immer wie iPad, Anordnung nach Fensterform
+    private var isRegularWidth: Bool { true }
+    private var isCompactHeight: Bool { false }
+    #endif
 
     @State private var showFolderPicker = false
     @State private var showSettings = false
@@ -20,7 +29,7 @@ struct ContentView: View {
 
                 if model.folder.rootURL == nil {
                     onboarding
-                } else if horizontalSizeClass == .regular {
+                } else if isRegularWidth {
                     GeometryReader { geo in
                         if geo.size.width > geo.size.height, model.settings.landscapeLayout == .stacked, geo.size.height < 600 {
                             // Große iPhones quer übereinander: zu wenig Höhe für Player und Liste,
@@ -47,10 +56,10 @@ struct ContentView: View {
                                 PlayerView(showEQ: $showEQ)
                                 TrackListView()
                             }
-                            .defersSystemGestures(on: .bottom)
+                            .deferBottomSystemGestures()
                         }
                     }
-                } else if verticalSizeClass == .compact, model.settings.landscapeLayout == .sideBySide {
+                } else if isCompactHeight, model.settings.landscapeLayout == .sideBySide {
                     // iPhone quer: Liste links, Player rechts zum Scrollen (wie iPad quer)
                     GeometryReader { geo in
                         HStack(spacing: 0) {
@@ -67,8 +76,8 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity)
                         }
                     }
-                    .defersSystemGestures(on: .bottom)
-                } else if verticalSizeClass == .compact {
+                    .deferBottomSystemGestures()
+                } else if isCompactHeight {
                     // iPhone quer übereinander: Player scrollbar, darunter die Leiste zur Liste
                     ScrollView {
                         VStack(spacing: 12) {
@@ -79,7 +88,7 @@ struct ContentView: View {
                         }
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .defersSystemGestures(on: .bottom)
+                    .deferBottomSystemGestures()
                 } else {
                     // iPhone hochkant: Player über den ganzen Bildschirm, Liste als eigenes Fenster
                     VStack(spacing: 12) {
@@ -90,11 +99,12 @@ struct ContentView: View {
                             .padding(.bottom, 8)
                     }
                     // Wischgesten am unteren Rand (Home, Einhandmodus) erst beim zweiten Wischen
-                    .defersSystemGestures(on: .bottom)
+                    .deferBottomSystemGestures()
                 }
             }
+            .playerKeyCommands()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .barLeading) {
                     Button { showFolderPicker = true } label: { Image(systemName: "folder") }
                         .accessibilityLabel(tr("Ordner wählen", "Choose folder"))
                 }
@@ -110,18 +120,18 @@ struct ContentView: View {
                             .lineLimit(1)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .barTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel(tr("Einstellungen", "Settings"))
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             // Beim Drehen ins Querformat ist die Liste schon sichtbar: Listenfenster schließen
-            .onChange(of: verticalSizeClass) { _, newValue in
-                if newValue == .compact, horizontalSizeClass == .compact,
-                   model.settings.landscapeLayout == .sideBySide { showList = false }
+            // Beim Drehen ins Querformat ist die Liste schon sichtbar: Listenfenster schließen
+            .onChange(of: isCompactHeight) { _, compact in
+                if compact, !isRegularWidth, model.settings.landscapeLayout == .sideBySide { showList = false }
             }
-            .toolbarBackground(Theme.background, for: .navigationBar)
+            .barBackground(Theme.background)
             // Hinweis mit "Rückgängig" nach Papierkorb oder Wisch-Bewertung
             .overlay(alignment: .bottom) {
                 if let message = model.undoToast {
@@ -136,14 +146,16 @@ struct ContentView: View {
                 if case .success(let url) = result { model.chooseFolder(url) }
             }
             .sheet(isPresented: $showSettings) {
-                SettingsView().presentationBackground(Theme.background)
+                SettingsView()
+                    .presentationBackground(Theme.background)
+                    .macSheetSize(width: 560, height: 720)
             }
             .sheet(isPresented: $showList) {
                 NavigationStack {
                     TrackListView()
                         .background(Theme.background)
                         .navigationTitle(tr("Trackliste", "Track list"))
-                        .navigationBarTitleDisplayMode(.inline)
+                        .inlineTitle()
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button(tr("Fertig", "Done")) { showList = false }
@@ -158,6 +170,7 @@ struct ContentView: View {
             .sheet(isPresented: $showEQ) {
                 EQView()
                     .presentationDetents([.height(340)])
+                    .macSheetSize(width: 460, height: 340)
                     .presentationBackground(Theme.background)
             }
             .alert(tr("Hinweis", "Notice"), isPresented: Binding(
@@ -171,7 +184,7 @@ struct ContentView: View {
             .task { await model.reloadIfNeeded() }
             .onChange(of: model.engine.isPlaying) { _, playing in
                 // Display bleibt beim Durchhören an
-                UIApplication.shared.isIdleTimerDisabled = playing
+                Platform.keepScreenOn(playing)
             }
         }
         .tint(Theme.text)

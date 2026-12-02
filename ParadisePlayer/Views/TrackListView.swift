@@ -78,6 +78,7 @@ struct TrackListView: View {
         .sheet(item: $editingTrack) { track in
             EditTagsView(track: track)
                 .presentationBackground(Theme.background)
+                .macSheetSize()
         }
     }
 

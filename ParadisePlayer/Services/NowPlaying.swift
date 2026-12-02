@@ -1,6 +1,11 @@
 import AVFoundation
 import MediaPlayer
+import ImageIO
+#if os(iOS)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Zwischengespeichertes Artwork-Objekt, damit das Cover beim Aktualisieren nicht flackert.
 @MainActor private var artworkCache: (data: Data, artwork: MPMediaItemArtwork)?
@@ -96,6 +101,10 @@ extension AppModel {
         }
 
         center.nowPlayingInfo = info
+        #if os(macOS)
+        // Auf dem Mac steuert das die Medientasten und das Kontrollzentrum
+        center.playbackState = engine.isPlaying ? .playing : .paused
+        #endif
     }
 
     // MARK: Cover
@@ -115,9 +124,9 @@ extension AppModel {
     private func currentArtwork() -> MPMediaItemArtwork? {
         guard let data = artworkData else { return nil }
         if let cached = artworkCache, cached.data == data { return cached.artwork }
-        guard let image = UIImage(data: data) else { return nil }
+        guard let image = PlatformImage(data: data) else { return nil }
         let artwork = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in
-            UIImage(data: data) ?? UIImage()
+            PlatformImage(data: data) ?? PlatformImage()
         }
         artworkCache = (data, artwork)
         return artwork
@@ -136,13 +145,25 @@ extension AppModel {
             let id = item.identifier?.rawValue.lowercased() ?? ""
             let isArtwork = item.commonKey == .commonKeyArtwork || id.contains("apic") || id.contains("covr")
             guard isArtwork, let data = (try? await item.load(.dataValue)) ?? nil,
-                  let image = UIImage(data: data) else { continue }
-            let maxSide: CGFloat = 600
-            let scale = min(1, maxSide / max(image.size.width, image.size.height))
-            let target = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-            let thumbnail = image.preparingThumbnail(of: target) ?? image
-            return thumbnail.jpegData(compressionQuality: 0.85)
+                  let thumbnail = jpegThumbnail(data, maxSide: 600) else { continue }
+            return thumbnail
         }
         return nil
+    }
+
+    /// Verkleinert ein Bild auf max. `maxSide` Pixel und gibt JPEG zurück (iPhone und Mac).
+    nonisolated static func jpegThumbnail(_ data: Data, maxSide: CGFloat) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxSide,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
     }
 }

@@ -176,6 +176,20 @@ struct SettingsView: View {
                     Text(tr("Legt die Tracks im Unterordner „_Auswahl“ deines Musikordners ab. Bereits vorhandene Dateien werden übersprungen. Tracks, die nur in iCloud liegen, werden dafür vorher geladen. In der App korrigierte Titel, Interpreten, BPM und Tonarten werden in die exportierte Datei geschrieben (MP3 und M4A, bei M4A ohne Tonart), bei MP3 auch die Bewertung. Auch bei schon vorhandenen Dateien.", "Puts the tracks into the “_Selection” subfolder of your music folder. Files that are already there are skipped. Tracks stored only in iCloud are downloaded first. Titles, artists, BPM and keys corrected in the app are written to the exported file (MP3 and M4A, M4A without key), for MP3 also the rating. This also applies to files that are already there."))
                 }
 
+                if Platform.showsKeyboardHelp {
+                    Section {
+                        ForEach(PlayerKeyCommands.help, id: \.0) { key, action in
+                            LabeledContent(action) {
+                                Text(key)
+                                    .font(.callout.monospaced().weight(.semibold))
+                                    .foregroundStyle(Theme.text)
+                            }
+                        }
+                    } header: {
+                        Text(tr("Tastaturkürzel", "Keyboard shortcuts"))
+                    }
+                }
+
                 Section {
                     if let name = model.folder.rootURL?.lastPathComponent {
                         LabeledContent(tr("Ordner", "Folder"), value: name)
@@ -190,10 +204,11 @@ struct SettingsView: View {
                     Text(tr("Aussortierte Tracks landen im Unterordner „_Papierkorb“ deines Musikordners und können dort bis zum Leeren wiederhergestellt werden.", "Removed tracks go to the “_Trash” subfolder of your music folder and can be restored from there until you empty it."))
                 }
             }
+            .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle(tr("Einstellungen", "Settings"))
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(tr("Fertig", "Done")) { dismiss() }

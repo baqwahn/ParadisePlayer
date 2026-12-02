@@ -262,7 +262,7 @@ nonisolated enum TagWriter {
             .appendingPathExtension(url.pathExtension)
         session.metadata = items
 
-        if #available(iOS 18, *) {
+        if #available(iOS 18, macOS 15, *) {
             try await session.export(to: temp, as: .m4a)
         } else {
             session.outputURL = temp

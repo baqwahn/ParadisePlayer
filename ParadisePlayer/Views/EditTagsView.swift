@@ -61,7 +61,7 @@ struct EditTagsView: View {
                         .submitLabel(.next)
                     TextField(tr("Interpret", "Artist"), text: $artist)
                         .focused($focused, equals: .artist)
-                        .textInputAutocapitalization(.words)
+                        .capitalizeWords()
                 } header: {
                     label(tr("Titel und Interpret", "Title and artist"), edited: info.titleEdited || info.artistEdited)
                 } footer: {
@@ -76,7 +76,7 @@ struct EditTagsView: View {
                     HStack(spacing: 10) {
                         TextField(tr("z. B. 124", "e.g. 124"), text: $bpmText)
                             .focused($focused, equals: .bpm)
-                            .keyboardType(.decimalPad)
+                            .decimalKeyboard()
                             .font(.title3.monospacedDigit())
                             .foregroundStyle(bpmInvalid ? Theme.danger : Theme.text)
                         Text("BPM")
@@ -116,10 +116,11 @@ struct EditTagsView: View {
                     }
                 }
             }
+            .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle(tr("Track bearbeiten", "Edit track"))
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(tr("Abbrechen", "Cancel")) { dismiss() }
@@ -129,10 +130,12 @@ struct EditTagsView: View {
                         .fontWeight(.semibold)
                         .disabled(bpmInvalid)
                 }
+                #if os(iOS)
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button(tr("Fertig", "Done")) { focused = nil }
                 }
+                #endif
             }
             .onAppear(perform: load)
             .onSubmit {

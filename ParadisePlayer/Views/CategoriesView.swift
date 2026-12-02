@@ -59,11 +59,13 @@ struct CategoriesView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle(tr("Kategorien", "Categories"))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar {
+            #if os(iOS)
             if !model.settings.categories.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { EditButton() }
             }
+            #endif
         }
     }
 

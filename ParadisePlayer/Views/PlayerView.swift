@@ -3,10 +3,18 @@ import SwiftUI
 struct PlayerView: View {
     @Environment(AppModel.self) private var model
     @Binding var showEQ: Bool
+    #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     /// iPhone: etwas kompakter, damit die Karte nicht unter die Kopfleiste rutscht
-    private var isCompact: Bool { horizontalSizeClass == .compact }
+    private var isCompact: Bool {
+        #if os(iOS)
+        horizontalSizeClass == .compact
+        #else
+        false
+        #endif
+    }
     @State private var sectionJumpTrigger = false
     @State private var editingTrack: Track?
     /// Wisch-Modus auf dem Titel: aktuelle Verschiebung und ob die Schwelle erreicht ist.
@@ -49,6 +57,12 @@ struct PlayerView: View {
         .sheet(item: $editingTrack) { track in
             EditTagsView(track: track)
                 .presentationBackground(Theme.background)
+                .macSheetSize()
+        }
+        .onChange(of: model.editRequest) { _, request in
+            guard let request else { return }
+            editingTrack = request
+            model.editRequest = nil
         }
     }
 
@@ -178,7 +192,7 @@ struct PlayerView: View {
         .contentShape(Rectangle())
         .onLongPressGesture(minimumDuration: 0.45) {
             guard let track = model.currentTrack else { return }
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            Haptics.impact()
             editingTrack = track
         }
     }
