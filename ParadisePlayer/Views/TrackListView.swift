@@ -220,13 +220,14 @@ struct TrackRow: View {
                 if info.quality != nil || info.lufs != nil {
                     HStack(spacing: 6) {
                         if let quality = info.quality {
+                            let fake = info.fakeHint
                             HStack(spacing: 3) {
-                                if quality.isLowBitrate {
+                                if quality.isLowBitrate || fake != nil {
                                     Image(systemName: "exclamationmark.triangle.fill")
                                 }
-                                Text(quality.label)
+                                Text(fake.map { quality.label + " · " + $0 } ?? quality.label)
                             }
-                            .foregroundStyle(quality.isLowBitrate ? Theme.neonOrange : Theme.textSecondary)
+                            .foregroundStyle(fake != nil ? Theme.danger : quality.isLowBitrate ? Theme.neonOrange : Theme.textSecondary)
                         }
                         if let lufs = info.lufs {
                             Text(String(format: "%.1f LUFS", lufs).localizedDecimal)

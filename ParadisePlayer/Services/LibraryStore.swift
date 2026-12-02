@@ -40,6 +40,12 @@ final class LibraryStore {
         scheduleSave()
     }
 
+    /// Setzt gespeicherte Infos wieder ein (Rückgängig nach Papierkorb).
+    func restore(_ id: String, _ info: TrackInfo) {
+        infos[id] = info
+        scheduleSave()
+    }
+
     func remove(_ id: String) {
         infos[id] = nil
         scheduleSave()

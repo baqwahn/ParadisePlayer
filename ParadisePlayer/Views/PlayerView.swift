@@ -9,6 +9,11 @@ struct PlayerView: View {
     private var isCompact: Bool { horizontalSizeClass == .compact }
     @State private var sectionJumpTrigger = false
     @State private var editingTrack: Track?
+    /// Wisch-Modus auf dem Titel: aktuelle Verschiebung und ob die Schwelle erreicht ist.
+    @State private var swipeOffset: CGFloat = 0
+    @State private var swipeArmed = false
+
+    private static let swipeThreshold: CGFloat = 90
 
     var body: some View {
         VStack(alignment: .leading, spacing: isCompact ? 14 : 18) {
@@ -67,7 +72,70 @@ struct PlayerView: View {
 
     // MARK: Kopf
 
+    /// Kopf mit Wisch-Modus: nach rechts behalten und weiter, nach links in den Papierkorb.
     private var header: some View {
+        ZStack {
+            if swipeOffset != 0 { swipeHint }
+            headerContent
+                .offset(x: swipeOffset)
+        }
+        .gesture(swipeGesture, including: model.settings.swipeOnTitle && model.currentTrack != nil ? .all : .subviews)
+        .sensoryFeedback(.impact(weight: .medium), trigger: swipeArmed) { _, armed in armed }
+    }
+
+    /// Hinweis, der beim Wischen unter dem Titel sichtbar wird.
+    private var swipeHint: some View {
+        let keep = swipeOffset > 0
+        let progress = min(1, abs(swipeOffset) / Self.swipeThreshold)
+        let color = keep ? Theme.neonPink : Theme.danger
+        let keepText = model.settings.ratingStyle == .heart ? tr("Herz und weiter", "Heart and next") : tr("5 Sterne und weiter", "5 stars and next")
+        return HStack(spacing: 8) {
+            if !keep { Spacer() }
+            Image(systemName: keep ? "heart.fill" : "trash.fill")
+                .font(.system(size: 22, weight: .bold))
+            Text(keep ? keepText : tr("Papierkorb", "Trash"))
+                .font(.subheadline.weight(.semibold))
+            if keep { Spacer() }
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: Theme.radiusField, style: .continuous)
+                .fill(color.opacity(swipeArmed ? 0.22 : 0.10))
+        )
+        .opacity(0.3 + 0.7 * progress)
+        .scaleEffect(swipeArmed ? 1 : 0.97)
+        .animation(.spring(response: 0.25), value: swipeArmed)
+    }
+
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 18)
+            .onChanged { value in
+                let dx = value.translation.width
+                // Nur waagerechtes Wischen zählt
+                guard abs(dx) > abs(value.translation.height) else { return }
+                swipeOffset = dx
+                swipeArmed = abs(dx) >= Self.swipeThreshold
+            }
+            .onEnded { value in
+                let dx = value.translation.width
+                let armed = abs(dx) >= Self.swipeThreshold && abs(dx) > abs(value.translation.height)
+                swipeArmed = false
+                if armed {
+                    withAnimation(.easeIn(duration: 0.15)) { swipeOffset = dx > 0 ? 500 : -500 }
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(150))
+                        if dx > 0 { model.keepAndNext() } else { model.trashCurrent() }
+                        swipeOffset = 0
+                    }
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { swipeOffset = 0 }
+                }
+            }
+    }
+
+    private var headerContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Titel über die volle Breite, bis zu zwei Zeilen, bei Bedarf etwas kleiner
             Text(model.currentTrack.map { model.title(for: $0) } ?? tr("Kein Track gewählt", "No track selected"))
@@ -131,9 +199,12 @@ struct PlayerView: View {
                     value: abs(correction) < 0.05 ? tr("±0,0 dB", "±0.0 dB") : String(format: "%+.1f dB", correction),
                     critical: false
                 )
-                // Nur als Warnung: Bitrate unter 320 kbps
+                // Nur als Warnung: Bitrate unter 320 kbps oder Verdacht auf hochgerechnete Datei
                 if let quality = info.quality, quality.isLowBitrate, let bitrate = quality.bitrate {
                     LoudnessChip(label: quality.format, value: "\(bitrate) kbps", critical: true)
+                } else if info.fakeHint != nil, let likely = info.spectrum?.likelyBitrate {
+                    LoudnessChip(label: info.quality?.isLossy == false ? tr("Aus MP3?", "From MP3?") : "Fake?",
+                                 value: "~\(likely) kbps", critical: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -421,9 +492,9 @@ struct PlayerView: View {
                 ForEach(1...5, id: \.self) { star in
                     Button { model.rate(star) } label: {
                         Image(systemName: star <= rating ? "star.fill" : "star")
-                            .font(.system(size: 24))
+                            .font(.system(size: 23))
                             .foregroundStyle(star <= rating ? Theme.star : Theme.textSecondary)
-                            .frame(width: 42, height: 44)
+                            .frame(width: 36, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -432,6 +503,14 @@ struct PlayerView: View {
             }
 
             Spacer()
+
+            Button { model.undo() } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .foregroundStyle(model.canUndo ? Theme.text : Theme.textSecondary.opacity(0.5))
+            }
+            .buttonStyle(CircleIconButtonStyle(size: 44))
+            .disabled(!model.canUndo)
+            .accessibilityLabel(tr("Rückgängig", "Undo"))
 
             Button { showEQ = true } label: {
                 Image(systemName: "slider.vertical.3")

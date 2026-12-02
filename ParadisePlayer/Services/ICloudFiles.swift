@@ -166,6 +166,26 @@ nonisolated enum ICloudFiles {
         return destination
     }
 
+    /// Holt eine Datei aus dem Papierkorb an ihren alten Platz zurück (bei belegtem Namen mit Zusatz).
+    static func restore(_ trashURL: URL, to original: URL) throws -> URL {
+        var destination = original
+        if FileManager.default.fileExists(atPath: original.path(percentEncoded: false)) {
+            destination = uniqueURL(for: original.lastPathComponent, in: original.deletingLastPathComponent())
+        }
+        var coordError: NSError?
+        var moveError: Error?
+        NSFileCoordinator().coordinate(
+            writingItemAt: trashURL, options: .forMoving,
+            writingItemAt: destination, options: .forReplacing,
+            error: &coordError
+        ) { src, dst in
+            do { try FileManager.default.moveItem(at: src, to: dst) } catch { moveError = error }
+        }
+        if let coordError { throw coordError }
+        if let moveError { throw moveError }
+        return destination
+    }
+
     /// Kopiert oder verschiebt eine Datei in den Unterordner "_Auswahl".
     /// Liegt dort schon eine Datei mit gleichem Namen, wird nichts gemacht.
     static func export(_ url: URL, root: URL, move: Bool, subfolder: String? = nil) throws -> ExportResult {

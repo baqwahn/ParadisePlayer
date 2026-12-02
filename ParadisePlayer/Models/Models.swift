@@ -46,6 +46,9 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
     var qualityVersion = 0
     /// Eigene Notiz, z. B. „gut als Opener“.
     var note: String?
+    /// Höhen-Prüfung (Fake-320-Erkennung).
+    var spectrum: SpectrumCheck?
+    var spectrumVersion = 0
 
     var hasEdits: Bool { titleEdited || artistEdited || bpmEdited || keyEdited }
 
@@ -53,7 +56,7 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case title, artist, bpm, bpmFromTag, camelot, rating, tagsVersion, lufs, truePeak, categories
-        case titleEdited, artistEdited, bpmEdited, keyEdited, quality, qualityVersion, note
+        case titleEdited, artistEdited, bpmEdited, keyEdited, quality, qualityVersion, note, spectrum, spectrumVersion
     }
 
     init(from decoder: Decoder) throws {
@@ -75,10 +78,23 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
         quality = try c.decodeIfPresent(AudioQuality.self, forKey: .quality)
         qualityVersion = try c.decodeIfPresent(Int.self, forKey: .qualityVersion) ?? 0
         note = try c.decodeIfPresent(String.self, forKey: .note)
+        spectrum = try c.decodeIfPresent(SpectrumCheck.self, forKey: .spectrum)
+        spectrumVersion = try c.decodeIfPresent(Int.self, forKey: .spectrumVersion) ?? 0
     }
 
     /// True Peak über -1 dBTP gilt als kritisch (Gefahr von Übersteuerung nach Codierung).
     var isPeakCritical: Bool { (truePeak ?? -100) > -1 }
+
+    /// Verdacht auf hochgerechnete Datei: kurzer Hinweis, sonst nil.
+    /// MP3/AAC ab 256 kbps mit Höhen-Grenze einer kleineren Bitrate, oder WAV/FLAC/AIFF mit MP3-typischer Kante.
+    var fakeHint: String? {
+        guard let quality, let spectrum, let likely = spectrum.likelyBitrate else { return nil }
+        if quality.isLossy {
+            guard let bitrate = quality.bitrate, bitrate >= 256, likely <= 192 else { return nil }
+            return tr("Fake? klingt nach \(likely) kbps", "Fake? sounds like \(likely) kbps")
+        }
+        return tr("Aus MP3? (~\(likely) kbps)", "From MP3? (~\(likely) kbps)")
+    }
 
     /// Herz-Modus: ab 4 Sternen gilt ein Track als "mit Herz".
     var isHearted: Bool { rating >= 4 }
@@ -191,6 +207,18 @@ nonisolated enum StartMode: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 }
 
+/// Anordnung von Player und Trackliste im Querformat.
+nonisolated enum LandscapeLayout: String, Codable, CaseIterable, Identifiable, Sendable {
+    case sideBySide, stacked
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .sideBySide: tr("Nebeneinander", "Side by side")
+        case .stacked: tr("Übereinander", "Stacked")
+        }
+    }
+}
+
 nonisolated struct AppSettings: Codable, Sendable {
     var minBPM: Double = 80
     var jumpBeats = 16
@@ -207,6 +235,8 @@ nonisolated struct AppSettings: Codable, Sendable {
     /// Abschnitts-Marker (BEAT, BREAK, DROP, OUTRO) in der Wellenform anzeigen.
     var showCuePoints = true
     var showBeatGrid = true
+    var landscapeLayout: LandscapeLayout = .sideBySide
+    var swipeOnTitle = true
     /// Vorhören: Dauer je Etappe in Sekunden, 0 = Etappe aus
     var previewIntro = 15
     var previewBreak = 15
@@ -215,7 +245,7 @@ nonisolated struct AppSettings: Codable, Sendable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints, showBeatGrid, previewIntro, previewBreak, previewDrop
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints, showBeatGrid, landscapeLayout, swipeOnTitle, previewIntro, previewBreak, previewDrop
     }
 
     init(from decoder: Decoder) throws {
@@ -233,6 +263,8 @@ nonisolated struct AppSettings: Codable, Sendable {
         categories = try c.decodeIfPresent([TrackCategory].self, forKey: .categories) ?? d.categories
         showCuePoints = try c.decodeIfPresent(Bool.self, forKey: .showCuePoints) ?? d.showCuePoints
         showBeatGrid = try c.decodeIfPresent(Bool.self, forKey: .showBeatGrid) ?? d.showBeatGrid
+        landscapeLayout = try c.decodeIfPresent(LandscapeLayout.self, forKey: .landscapeLayout) ?? d.landscapeLayout
+        swipeOnTitle = try c.decodeIfPresent(Bool.self, forKey: .swipeOnTitle) ?? d.swipeOnTitle
         previewIntro = try c.decodeIfPresent(Int.self, forKey: .previewIntro) ?? d.previewIntro
         previewBreak = try c.decodeIfPresent(Int.self, forKey: .previewBreak) ?? d.previewBreak
         previewDrop = try c.decodeIfPresent(Int.self, forKey: .previewDrop) ?? d.previewDrop
@@ -281,13 +313,14 @@ nonisolated enum TrackFilter: String, CaseIterable, Identifiable, Sendable {
 }
 
 nonisolated enum TrackSort: String, CaseIterable, Identifiable, Sendable {
-    case name, bpm, camelot, rating
+    case name, bpm, camelot, harmonic, rating
     var id: String { rawValue }
     var label: String {
         switch self {
         case .name: "Name"
         case .bpm: "BPM"
         case .camelot: tr("Tonart", "Key")
+        case .harmonic: tr("Passend zum laufenden Track", "Matching the current track")
         case .rating: tr("Bewertung", "Rating")
         }
     }

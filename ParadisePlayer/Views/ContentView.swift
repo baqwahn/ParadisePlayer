@@ -22,7 +22,19 @@ struct ContentView: View {
                     onboarding
                 } else if horizontalSizeClass == .regular {
                     GeometryReader { geo in
-                        if geo.size.width > geo.size.height {
+                        if geo.size.width > geo.size.height, model.settings.landscapeLayout == .stacked, geo.size.height < 600 {
+                            // Große iPhones quer übereinander: zu wenig Höhe für Player und Liste,
+                            // deshalb wie beim kleinen iPhone: Player scrollbar, Liste als Fenster
+                            ScrollView {
+                                VStack(spacing: 12) {
+                                    PlayerView(showEQ: $showEQ)
+                                    UpNextBar { showList = true }
+                                        .padding(.horizontal, 12)
+                                        .padding(.bottom, 8)
+                                }
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                        } else if geo.size.width > geo.size.height, model.settings.landscapeLayout == .sideBySide {
                             // iPad quer: Liste links, Player rechts
                             HStack(spacing: 0) {
                                 TrackListView().frame(maxWidth: 440)
@@ -30,7 +42,7 @@ struct ContentView: View {
                                     .frame(maxWidth: .infinity)
                             }
                         } else {
-                            // iPad hochkant: Player oben, Liste unten
+                            // iPad hochkant (oder quer übereinander): Player oben, Liste unten
                             VStack(spacing: 0) {
                                 PlayerView(showEQ: $showEQ)
                                 TrackListView()
@@ -38,7 +50,7 @@ struct ContentView: View {
                             .defersSystemGestures(on: .bottom)
                         }
                     }
-                } else if verticalSizeClass == .compact {
+                } else if verticalSizeClass == .compact, model.settings.landscapeLayout == .sideBySide {
                     // iPhone quer: Liste links, Player rechts zum Scrollen (wie iPad quer)
                     GeometryReader { geo in
                         HStack(spacing: 0) {
@@ -55,6 +67,18 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity)
                         }
                     }
+                    .defersSystemGestures(on: .bottom)
+                } else if verticalSizeClass == .compact {
+                    // iPhone quer übereinander: Player scrollbar, darunter die Leiste zur Liste
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            PlayerView(showEQ: $showEQ)
+                            UpNextBar { showList = true }
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 8)
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                     .defersSystemGestures(on: .bottom)
                 } else {
                     // iPhone hochkant: Player über den ganzen Bildschirm, Liste als eigenes Fenster
@@ -94,9 +118,20 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             // Beim Drehen ins Querformat ist die Liste schon sichtbar: Listenfenster schließen
             .onChange(of: verticalSizeClass) { _, newValue in
-                if newValue == .compact, horizontalSizeClass == .compact { showList = false }
+                if newValue == .compact, horizontalSizeClass == .compact,
+                   model.settings.landscapeLayout == .sideBySide { showList = false }
             }
             .toolbarBackground(Theme.background, for: .navigationBar)
+            // Hinweis mit "Rückgängig" nach Papierkorb oder Wisch-Bewertung
+            .overlay(alignment: .bottom) {
+                if let message = model.undoToast {
+                    UndoToast(message: message, undo: { model.undo() }, close: { model.hideUndoToast() })
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 70)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.undoToast)
             .fileImporter(isPresented: $showFolderPicker, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result { model.chooseFolder(url) }
             }
@@ -206,5 +241,42 @@ struct UpNextBar: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.text)
+    }
+}
+
+/// Kurzer Hinweis unten mit Rückgängig-Knopf, verschwindet nach 5 Sekunden.
+struct UndoToast: View {
+    let message: String
+    let undo: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(Theme.text)
+                .lineLimit(2)
+            Spacer(minLength: 8)
+            Button(action: undo) {
+                Text(tr("Rückgängig", "Undo"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.neonPink)
+            }
+            .buttonStyle(.plain)
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tr("Schließen", "Close"))
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 10)
+        .background(Color(hex: 0x1F1D22), in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
     }
 }

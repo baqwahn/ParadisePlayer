@@ -33,10 +33,16 @@ final class AppModel {
     @ObservationIgnored var previewTask: Task<Void, Never>?
     /// Automatisch erkannte Abschnitte (BEAT, BREAK, DROP, OUTRO) des aktuellen Tracks.
     var cuePoints: [CuePoint] = []
+    /// In dieser Sitzung schon gespielte Tracks (für die Sortierung „Passend“).
+    var playedIDs: Set<String> = []
     /// Beatraster des aktuellen Tracks (nil = keine BPM oder noch nicht berechnet).
     var beatGrid: BeatGrid?
     @ObservationIgnored private var gridTask: Task<Void, Never>?
     @ObservationIgnored private var qualityTask: Task<Void, Never>?
+    /// Rückgängig: letzte Aktionen und kurzer Hinweis unten im Bild.
+    var undoStack: [UndoAction] = []
+    var undoToast: String?
+    @ObservationIgnored var undoToastTask: Task<Void, Never>?
     var loadState: LoadState = .idle
     var isScanning = false
     var errorMessage: String?
@@ -112,8 +118,36 @@ final class AppModel {
             return filtered.sorted { (store.info($0.id).bpm ?? .infinity) < (store.info($1.id).bpm ?? .infinity) }
         case .camelot:
             return filtered.sorted { Camelot.sortKey(store.info($0.id).camelot) < Camelot.sortKey(store.info($1.id).camelot) }
+        case .harmonic:
+            return harmonicOrder(filtered)
         case .rating:
             return filtered.sorted { store.info($0.id).rating > store.info($1.id).rating }
+        }
+    }
+
+    /// Sortierung „Passend zum laufenden Track“: laufender Track oben, dann nach Abstand auf dem
+    /// Camelot-Rad, innerhalb gleichen Abstands nach ähnlichstem Tempo. Schon gespielte Tracks
+    /// rutschen ans Ende, damit „Weiter“ nicht zwischen zwei passenden Tracks hin und her springt.
+    private func harmonicOrder(_ list: [Track]) -> [Track] {
+        guard let current = currentInfo, current.camelot != nil, let currentID else {
+            return list.sorted { Camelot.sortKey(store.info($0.id).camelot) < Camelot.sortKey(store.info($1.id).camelot) }
+        }
+        let referenceBPM = current.bpm
+        func rank(_ track: Track) -> (Int, Int, Double) {
+            if track.id == currentID { return (0, 0, 0) }
+            let info = store.info(track.id)
+            let played = playedIDs.contains(track.id) ? 1 : 0
+            let distance = Camelot.distance(current.camelot, info.camelot) ?? 99
+            var tempo = Double.infinity
+            if let a = referenceBPM, let b = info.bpm { tempo = abs(a - b) }
+            return (1 + played, distance, tempo)
+        }
+        let ranks = Dictionary(list.map { ($0.id, rank($0)) }, uniquingKeysWith: { first, _ in first })
+        return list.sorted { a, b in
+            let x = ranks[a.id]!, y = ranks[b.id]!
+            if x.0 != y.0 { return x.0 < y.0 }
+            if x.1 != y.1 { return x.1 < y.1 }
+            return x.2 < y.2
         }
     }
 
@@ -190,6 +224,7 @@ final class AppModel {
     // MARK: Wiedergabe
 
     func select(_ track: Track, autoplay: Bool = true) {
+        if let previous = currentID { playedIDs.insert(previous) }
         loadTask?.cancel()
         previewTask?.cancel()
         previewStage = nil
@@ -396,10 +431,13 @@ final class AppModel {
             loadTask?.cancel()
             engine.unload()
         }
+        let info = store.info(track.id)
+        let index = tracks.firstIndex { $0.id == track.id } ?? tracks.count
         do {
-            try ICloudFiles.moveToTrash(track.url, root: root)
+            let trashURL = try ICloudFiles.moveToTrash(track.url, root: root)
             tracks.removeAll { $0.id == track.id }
             store.remove(track.id)
+            registerUndo(.trash(track: track, trashURL: trashURL, info: info, index: index, wasCurrent: isCurrent))
             if isCurrent {
                 currentID = nil
                 waveform = nil
@@ -645,7 +683,7 @@ final class AppModel {
 
     // MARK: Intern
 
-    private func track(after track: Track) -> Track? {
+    func track(after track: Track) -> Track? {
         let list = visibleTracks
         guard let i = list.firstIndex(where: { $0.id == track.id }), i + 1 < list.count else { return nil }
         return list[i + 1]
@@ -744,6 +782,17 @@ final class AppModel {
                 $0.truePeak = loudness.truePeakDB
             }
             if currentID == id { loudnessCurve = loudness }
+        }
+
+        // Höhen prüfen: erkennt hochgerechnete MP3s ("Fake-320") und aus MP3 umgewandelte WAV/FLAC
+        if store.info(id).spectrumVersion < SpectrumAnalyzer.version, currentID == id {
+            let check: SpectrumCheck? = await Task.detached(priority: .background) {
+                try? SpectrumAnalyzer.analyze(url: url)
+            }.value
+            store.update(id) {
+                $0.spectrum = check
+                $0.spectrumVersion = SpectrumAnalyzer.version
+            }
         }
 
         if store.info(id).bpm == nil {

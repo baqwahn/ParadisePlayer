@@ -62,6 +62,14 @@ nonisolated enum Camelot {
         return d == 1 || d == 11
     }
 
+    /// Abstand auf dem Camelot-Rad: 0 = gleiche Tonart, 1 = ein Schritt oder Dur/Moll-Partner,
+    /// 2 = ein Schritt mit Wechsel Dur/Moll usw. nil, wenn eine Tonart fehlt.
+    static func distance(_ a: String?, _ b: String?) -> Int? {
+        guard let a, let b, let x = components(a), let y = components(b) else { return nil }
+        let d = abs(x.number - y.number)
+        return min(d, 12 - d) + (x.letter == y.letter ? 0 : 1)
+    }
+
     static func sortKey(_ key: String?) -> Int {
         guard let key, let c = components(key) else { return Int.max }
         return c.number * 2 + (c.letter == "B" ? 1 : 0)

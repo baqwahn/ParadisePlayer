@@ -65,7 +65,10 @@ struct EditTagsView: View {
                 } header: {
                     label(tr("Titel und Interpret", "Title and artist"), edited: info.titleEdited || info.artistEdited)
                 } footer: {
-                    Text([track.fileName, info.quality?.label].compactMap { $0 }.joined(separator: "\n"))
+                    Text([track.fileName,
+                          info.quality?.label,
+                          info.spectrum.map { tr("Höhen bis \($0.cutoffLabel)", "Highs up to \($0.cutoffLabel)") + (info.fakeHint.map { " · " + $0 } ?? "") }]
+                        .compactMap { $0 }.joined(separator: "\n"))
                         .lineLimit(3)
                 }
 

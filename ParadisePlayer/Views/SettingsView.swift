@@ -28,10 +28,24 @@ struct SettingsView: View {
                     }
                     Toggle(tr("Am Trackende weiter", "Continue at end of track"), isOn: $model.settings.autoPlayNext)
                         .tint(Theme.toggleTint)
+                    Toggle(tr("Wischen auf dem Titel", "Swipe on title"), isOn: $model.settings.swipeOnTitle)
+                        .tint(Theme.toggleTint)
                 } header: {
                     Text(tr("Wiedergabe", "Playback"))
                 } footer: {
-                    Text(tr("Ohne BPM-Wert springt die App 10 Sekunden statt der eingestellten Beats.", "Without a BPM value the app jumps 10 seconds instead of the selected beats."))
+                    Text(tr("Ohne BPM-Wert springt die App 10 Sekunden statt der eingestellten Beats. Wischen auf dem Titel: nach rechts behalten (Herz bzw. 5 Sterne) und weiter, nach links in den Papierkorb. Beides lässt sich rückgängig machen.",
+                            "Without a BPM value the app jumps 10 seconds instead of the selected beats. Swipe on the title: right to keep (heart or 5 stars) and move on, left to trash. Both can be undone."))
+                }
+
+                Section {
+                    Picker(tr("Querformat", "Landscape"), selection: $model.settings.landscapeLayout) {
+                        ForEach(LandscapeLayout.allCases) { Text($0.label).tag($0) }
+                    }
+                } header: {
+                    Text(tr("Ansicht", "Layout"))
+                } footer: {
+                    Text(tr("Nebeneinander: Liste links, Player rechts. Übereinander: Player oben, Liste darunter, auf dem iPhone wie hochkant mit Listenfenster.",
+                            "Side by side: list on the left, player on the right. Stacked: player on top, list below; on iPhone like portrait with the list in its own window."))
                 }
 
                 Section {
