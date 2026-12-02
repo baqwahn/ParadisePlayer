@@ -237,6 +237,8 @@ nonisolated struct AppSettings: Codable, Sendable {
     var showBeatGrid = true
     var landscapeLayout: LandscapeLayout = .sideBySide
     var swipeOnTitle = true
+    /// Tempo aller Tracks ohne BPM-Tag vorab im Hintergrund messen (Standard: nur am Mac).
+    var preloadBPM = Platform.isMac
     /// Vorhören: Dauer je Etappe in Sekunden, 0 = Etappe aus
     var previewIntro = 15
     var previewBreak = 15
@@ -245,7 +247,7 @@ nonisolated struct AppSettings: Codable, Sendable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints, showBeatGrid, landscapeLayout, swipeOnTitle, previewIntro, previewBreak, previewDrop
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints, showBeatGrid, landscapeLayout, swipeOnTitle, preloadBPM, previewIntro, previewBreak, previewDrop
     }
 
     init(from decoder: Decoder) throws {
@@ -265,6 +267,7 @@ nonisolated struct AppSettings: Codable, Sendable {
         showBeatGrid = try c.decodeIfPresent(Bool.self, forKey: .showBeatGrid) ?? d.showBeatGrid
         landscapeLayout = try c.decodeIfPresent(LandscapeLayout.self, forKey: .landscapeLayout) ?? d.landscapeLayout
         swipeOnTitle = try c.decodeIfPresent(Bool.self, forKey: .swipeOnTitle) ?? d.swipeOnTitle
+        preloadBPM = try c.decodeIfPresent(Bool.self, forKey: .preloadBPM) ?? d.preloadBPM
         previewIntro = try c.decodeIfPresent(Int.self, forKey: .previewIntro) ?? d.previewIntro
         previewBreak = try c.decodeIfPresent(Int.self, forKey: .previewBreak) ?? d.previewBreak
         previewDrop = try c.decodeIfPresent(Int.self, forKey: .previewDrop) ?? d.previewDrop

@@ -14,6 +14,7 @@ struct TrackListView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
 
                 Button { Task { await model.reload() } } label: {
                     Image(systemName: "arrow.clockwise")
@@ -23,6 +24,7 @@ struct TrackListView: View {
                         .background(Circle().fill(Theme.surfaceRaised))
                         .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(tr("Ordner neu einlesen", "Rescan folder"))
 
                 Menu {
@@ -37,6 +39,10 @@ struct TrackListView: View {
                         .background(Circle().fill(Theme.surfaceRaised))
                         .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
                 }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
 
                 if !model.settings.categories.isEmpty {
                     Menu {
@@ -56,11 +62,35 @@ struct TrackListView: View {
                             .background(Circle().fill(active ? Theme.neonPink : Theme.surfaceRaised))
                             .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
                     }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
                     .accessibilityLabel(tr("Nach Kategorie filtern", "Filter by category"))
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
+
+            // Fortschritt beim Vorladen (Tags, BPM)
+            if let progress = model.preloadProgress, progress.total > 0 {
+                HStack(spacing: 8) {
+                    ProgressView(value: Double(progress.done), total: Double(progress.total))
+                        .tint(Theme.neonPink)
+                    Text(tr("\(progress.label) \(progress.done)/\(progress.total)", "\(progress.label) \(progress.done)/\(progress.total)"))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize()
+                    Button { model.stopPreload() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("Vorladen anhalten", "Stop preloading"))
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
 
             ScrollViewReader { proxy in
                 List(model.visibleTracks) { track in

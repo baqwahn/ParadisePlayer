@@ -10,11 +10,12 @@ struct ParadisePlayerApp: App {
                 .environment(model)
                 .preferredColorScheme(.dark)
                 #if os(macOS)
-                .frame(minWidth: 900, minHeight: 620)
+                .frame(minWidth: 900, minHeight: 600)
                 #endif
         }
         #if os(macOS)
-        .defaultSize(width: 1280, height: 820)
+        // Startgröße: Player passt genau hinein, ohne leere Fläche darunter
+        .defaultSize(width: 1120, height: 670)
         #endif
         .commands {
             // ⌘Z macht die letzte Aktion der App rückgängig (Papierkorb, Wisch-Bewertung)

@@ -518,26 +518,29 @@ struct PlayerView: View {
 
             Spacer()
 
-            Button { model.undo() } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .foregroundStyle(model.canUndo ? Theme.text : Theme.textSecondary.opacity(0.5))
-            }
-            .buttonStyle(CircleIconButtonStyle(size: 44))
-            .disabled(!model.canUndo)
-            .accessibilityLabel(tr("Rückgängig", "Undo"))
+            // Rückgängig, EQ, Papierkorb: am Mac/iPad mit etwas Luft, auf dem iPhone eng (Platz für die Sterne)
+            HStack(spacing: isCompact ? 2 : 12) {
+                Button { model.undo() } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .foregroundStyle(model.canUndo ? Theme.text : Theme.textSecondary.opacity(0.5))
+                }
+                .buttonStyle(CircleIconButtonStyle(size: 44))
+                .disabled(!model.canUndo)
+                .accessibilityLabel(tr("Rückgängig", "Undo"))
 
-            Button { showEQ = true } label: {
-                Image(systemName: "slider.vertical.3")
-                    .foregroundStyle(model.engine.isEQActive ? Theme.neonPink : Theme.text)
-            }
-            .buttonStyle(CircleIconButtonStyle(size: 44))
-                .accessibilityLabel("Equalizer")
+                Button { showEQ = true } label: {
+                    Image(systemName: "slider.vertical.3")
+                        .foregroundStyle(model.engine.isEQActive ? Theme.neonPink : Theme.text)
+                }
+                .buttonStyle(CircleIconButtonStyle(size: 44))
+                    .accessibilityLabel("Equalizer")
 
-            Button { model.trashCurrent() } label: {
-                Image(systemName: "trash.fill").foregroundStyle(Theme.danger)
+                Button { model.trashCurrent() } label: {
+                    Image(systemName: "trash.fill").foregroundStyle(Theme.danger)
+                }
+                .buttonStyle(CircleIconButtonStyle(size: 44))
+                .accessibilityLabel(tr("In den Papierkorb", "Move to trash"))
             }
-            .buttonStyle(CircleIconButtonStyle(size: 44))
-            .accessibilityLabel(tr("In den Papierkorb", "Move to trash"))
         }
         .sensoryFeedback(.selection, trigger: rating)
         .disabled(model.currentTrack == nil)

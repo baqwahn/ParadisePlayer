@@ -67,10 +67,15 @@ struct SettingsView: View {
                         Text("85–170").tag(85.0)
                         Text("90–180").tag(90.0)
                     }
+                    Toggle(tr("Tempo vorab im Hintergrund messen", "Measure tempo in the background"), isOn: $model.settings.preloadBPM)
+                        .tint(Theme.toggleTint)
+                        .onChange(of: model.settings.preloadBPM) { _, on in
+                            if on { model.startPreload() }
+                        }
                 } header: {
                     Text(tr("BPM-Analyse", "BPM analysis"))
                 } footer: {
-                    Text(tr("Gilt nur für Tracks ohne BPM-Tag. Werte aus den Tags (z. B. von Mixed In Key) haben immer Vorrang.", "Only applies to tracks without a BPM tag. Values from tags (e.g. from Mixed In Key) always take priority."))
+                    Text(tr("Gilt nur für Tracks ohne BPM-Tag. Werte aus den Tags (z. B. von Mixed In Key) haben immer Vorrang. Tags aller geladenen Tracks liest die App immer vorab; mit dem Schalter misst sie zusätzlich das Tempo aller Tracks ohne BPM-Tag, einen nach dem anderen.", "Only applies to tracks without a BPM tag. Values from tags (e.g. from Mixed In Key) always take priority. The app always reads the tags of all downloaded tracks in advance; with the switch it also measures the tempo of all tracks without a BPM tag, one after another."))
                 }
 
                 Section {

@@ -37,6 +37,9 @@ final class AppModel {
     var playedIDs: Set<String> = []
     /// Tastenkürzel „E“: Bearbeiten-Fenster für diesen Track öffnen.
     var editRequest: Track?
+    /// Vorladen im Hintergrund (Tags, BPM): Fortschritt für die Anzeige über der Liste.
+    var preloadProgress: (done: Int, total: Int, label: String)?
+    @ObservationIgnored var preloadTask: Task<Void, Never>?
     /// Beatraster des aktuellen Tracks (nil = keine BPM oder noch nicht berechnet).
     var beatGrid: BeatGrid?
     @ObservationIgnored private var gridTask: Task<Void, Never>?
@@ -186,6 +189,7 @@ final class AppModel {
     // MARK: Ordner
 
     func chooseFolder(_ url: URL) {
+        stopPreload()
         do {
             try folder.select(url)
             loadTask?.cancel()
@@ -218,6 +222,7 @@ final class AppModel {
                 try ICloudFiles.scan(root: root)
             }.value
             readMissingQuality()
+            startPreload()
         } catch {
             errorMessage = tr("Der Ordner konnte nicht gelesen werden: \(error.localizedDescription)", "The folder could not be read: \(error.localizedDescription)")
         }
