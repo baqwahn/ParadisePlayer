@@ -103,11 +103,17 @@ struct ContentView: View {
                 }
             }
             .playerKeyCommands()
+            #if os(macOS)
+            // Mac: Titel und Ordner in der normalen Fenster-Titelzeile
+            .navigationTitle("Paradise Player")
+            .navigationSubtitle(model.folder.rootURL?.lastPathComponent ?? "")
+            #endif
             .toolbar {
                 ToolbarItem(placement: .barLeading) {
                     Button { showFolderPicker = true } label: { Image(systemName: "folder") }
                         .accessibilityLabel(tr("Ordner wählen", "Choose folder"))
                 }
+                #if os(iOS)
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text("PARADISE PLAYER")
@@ -120,6 +126,7 @@ struct ContentView: View {
                             .lineLimit(1)
                     }
                 }
+                #endif
                 ToolbarItem(placement: .barTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel(tr("Einstellungen", "Settings"))

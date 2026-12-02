@@ -85,7 +85,11 @@ struct SettingsView: View {
                             PaletteSwatches(palette: model.settings.waveformPalette)
                         }
                     }
+                    #if os(iOS)
                     .pickerStyle(.navigationLink)
+                    #else
+                    .pickerStyle(.inline)
+                    #endif
                     Toggle(tr("Abschnitte anzeigen", "Show sections"), isOn: $model.settings.showCuePoints)
                         .tint(Theme.toggleTint)
                     Toggle(tr("Beatraster im Zoom", "Beat grid when zoomed"), isOn: $model.settings.showBeatGrid)

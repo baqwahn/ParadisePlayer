@@ -28,8 +28,14 @@ final class FolderAccess {
 
     func select(_ url: URL) throws {
         stopAccessing()
-        guard url.startAccessingSecurityScopedResource() else { throw FileAccessError.accessDenied }
-        isAccessing = true
+        // Am Mac liefert die Ordnerauswahl oft schon freigegebene URLs; dann meldet
+        // startAccessing… "false", obwohl der Zugriff klappt. Nur abbrechen, wenn der Ordner
+        // wirklich nicht lesbar ist.
+        let accessing = url.startAccessingSecurityScopedResource()
+        isAccessing = accessing
+        guard accessing || FileManager.default.isReadableFile(atPath: url.path(percentEncoded: false)) else {
+            throw FileAccessError.accessDenied
+        }
         let data = try url.bookmarkData(options: createOptions, includingResourceValuesForKeys: nil, relativeTo: nil)
         UserDefaults.standard.set(data, forKey: defaultsKey)
         rootURL = url
@@ -38,9 +44,10 @@ final class FolderAccess {
     private func restore() {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return }
         var isStale = false
-        guard let url = try? URL(resolvingBookmarkData: data, options: resolveOptions, relativeTo: nil, bookmarkDataIsStale: &isStale),
-              url.startAccessingSecurityScopedResource() else { return }
-        isAccessing = true
+        guard let url = try? URL(resolvingBookmarkData: data, options: resolveOptions, relativeTo: nil, bookmarkDataIsStale: &isStale) else { return }
+        let accessing = url.startAccessingSecurityScopedResource()
+        guard accessing || FileManager.default.isReadableFile(atPath: url.path(percentEncoded: false)) else { return }
+        isAccessing = accessing
         if isStale, let fresh = try? url.bookmarkData(options: createOptions, includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(fresh, forKey: defaultsKey)
         }

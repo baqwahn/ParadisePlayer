@@ -93,6 +93,8 @@ final class AudioEngine {
             onTrackFinished?()
             return
         }
+        // Die ersten ~0,25 s vorab dekodieren, damit nach einem Sprung nichts stottert
+        player.prepare(withFrameCount: AVAudioFrameCount(file.processingFormat.sampleRate * 0.25))
         isPlaying = true
         onPlaybackChange?()
 
@@ -109,7 +111,7 @@ final class AudioEngine {
             }
             guard let self, !Task.isCancelled, self.generation == gen, self.isPlaying else { return }
             self.player.play()
-            await self.fadeIn(milliseconds: coldStart ? 300 : 40)
+            await self.fadeIn(milliseconds: coldStart ? 300 : 60)
         }
     }
 
@@ -140,7 +142,13 @@ final class AudioEngine {
         let sampleRate = file.processingFormat.sampleRate
         let clamped = max(0, min(time, duration))
         let wasPlaying = isPlaying
+        // Erst stumm schalten, dann stoppen: kein Knacken beim Abbrechen
+        if wasPlaying { engine.mainMixerNode.outputVolume = 0 }
         stopPlayer()
+        // Tempo- und EQ-Bausteine leeren, sonst spielen sie noch Reste der alten Stelle
+        varispeed.reset()
+        timePitch.reset()
+        eq.reset()
         pausedFrame = min(AVAudioFramePosition(clamped * sampleRate), max(file.length - 1, 0))
         if wasPlaying { play() } else { onPlaybackChange?() }
     }
