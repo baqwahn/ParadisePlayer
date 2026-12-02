@@ -336,10 +336,14 @@ struct TrackRow: View {
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(Theme.textBody)
             }
-            if let key = info.camelot {
-                CamelotBadge(key: key, compact: true)
-                    .opacity(isCompatible || isCurrent ? 1 : 0.45)
+            // Feste Spalte für die Tonart: BPM bleiben bündig, auch wenn ein Track keine Tonart hat
+            ZStack(alignment: .trailing) {
+                if let key = info.camelot {
+                    CamelotBadge(key: key, compact: true)
+                        .opacity(isCompatible || isCurrent ? 1 : 0.45)
+                }
             }
+            .frame(width: 44, alignment: .trailing)
         }
         .padding(.vertical, 4)
     }

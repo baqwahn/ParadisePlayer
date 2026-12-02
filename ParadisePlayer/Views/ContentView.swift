@@ -298,9 +298,9 @@ struct UndoToast: View {
         .padding(.trailing, 8)
         .padding(.vertical, 10)
         .background(Color(hex: 0x1F1D22), in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
         // Kompakt und mittig statt über die ganze Breite
         .frame(maxWidth: 440)
-        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
         .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
     }
 }

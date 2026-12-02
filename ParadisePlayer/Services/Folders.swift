@@ -22,7 +22,10 @@ extension ICloudFiles {
                     enumerator.skipDescendants()
                     continue
                 }
-                result.append(relativePath(of: url, root: dir))
+                // Ordnerpfade ohne Schrägstrich am Ende ("News/" -> "News")
+                var path = relativePath(of: url, root: dir)
+                while path.hasSuffix("/") { path.removeLast() }
+                result.append(path)
             }
         }
         return result.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -91,8 +94,10 @@ extension AppModel {
     }
 
     /// Verschiebt einen Track in einen Ordner. Bewertung, Notiz und Kategorien wandern mit.
-    func moveTrack(_ track: Track, toFolder target: String, registerForUndo: Bool = true) {
+    func moveTrack(_ track: Track, toFolder rawTarget: String, registerForUndo: Bool = true) {
         guard let root = folder.rootURL else { return }
+        var target = rawTarget
+        while target.hasSuffix("/") { target.removeLast() }
         let source = folderPath(of: track)
         guard source != target else { return }
         do {

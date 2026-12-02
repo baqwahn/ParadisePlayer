@@ -17,6 +17,13 @@ final class LibraryStore {
         if let data = try? Data(contentsOf: fileURL),
            let decoded = try? JSONDecoder().decode([String: TrackInfo].self, from: data) {
             infos = decoded
+            // Reparatur: Pfade mit doppeltem Schrägstrich ("News//Track.mp3") aus einer frühen Version
+            for key in infos.keys where key.contains("//") {
+                var fixed = key
+                while fixed.contains("//") { fixed = fixed.replacingOccurrences(of: "//", with: "/") }
+                if infos[fixed] == nil { infos[fixed] = infos[key] }
+                infos[key] = nil
+            }
         }
     }
 
