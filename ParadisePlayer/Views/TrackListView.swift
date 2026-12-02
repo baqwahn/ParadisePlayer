@@ -3,6 +3,8 @@ import SwiftUI
 struct TrackListView: View {
     @Environment(AppModel.self) private var model
     @State private var editingTrack: Track?
+    /// Track unter dem Mauszeiger (Mac/iPad): zeigt den „…“-Knopf.
+    @State private var hoveredID: String?
 
     var body: some View {
         @Bindable var model = model
@@ -114,32 +116,37 @@ struct TrackListView: View {
 
     private func row(_ track: Track) -> some View {
         let isCurrent = track.id == model.currentID
-        return TrackRow(
-            title: model.title(for: track),
-            artist: model.artist(for: track),
-            info: model.store.info(track.id),
-            isCurrent: isCurrent,
-            isCompatible: model.isCompatibleWithCurrent(track),
-            isDownloaded: track.isDownloaded,
-            heartMode: model.settings.ratingStyle == .heart,
-            categoryColors: model.categories(of: track).map(\.color)
-        )
-        .contentShape(Rectangle())
-        .onTapGesture { model.select(track) }
-        .contextMenu {
-            Button { editingTrack = track } label: {
-                Label(tr("Notiz und Tags", "Note and tags"), systemImage: "pencil")
-            }
-            if !model.settings.categories.isEmpty {
-                Section(tr("Kategorien", "Categories")) {
-                    ForEach(model.settings.categories) { category in
-                        let on = model.store.info(track.id).categories.contains(category.id)
-                        Button { model.toggleCategory(category.id, for: track) } label: {
-                            Label(category.name, systemImage: on ? "checkmark.circle.fill" : "circle")
-                        }
-                    }
+        let hovered = hoveredID == track.id
+        return HStack(spacing: 8) {
+            TrackRow(
+                title: model.title(for: track),
+                artist: model.artist(for: track),
+                info: model.store.info(track.id),
+                isCurrent: isCurrent,
+                isCompatible: model.isCompatibleWithCurrent(track),
+                isDownloaded: track.isDownloaded,
+                heartMode: model.settings.ratingStyle == .heart,
+                categoryColors: model.categories(of: track).map(\.color)
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { model.select(track) }
+
+            // „…“-Knopf erscheint beim Überfahren mit der Maus (Platz ist am Mac/iPad fest reserviert,
+            // damit die Zeile beim Überfahren nicht springt). Auf dem iPhone: langes Drücken.
+            if Platform.showsHoverControls {
+                TrackMenuButton {
+                    TrackMenuItems(track: track) { editingTrack = track }
                 }
+                .opacity(hovered ? 1 : 0)
+                .allowsHitTesting(hovered)
+                .animation(.easeOut(duration: 0.12), value: hovered)
             }
+        }
+        .onHover { inside in
+            if inside { hoveredID = track.id } else if hoveredID == track.id { hoveredID = nil }
+        }
+        .contextMenu {
+            TrackMenuItems(track: track) { editingTrack = track }
         }
         .listRowBackground(
             RoundedRectangle(cornerRadius: Theme.radiusField, style: .continuous)

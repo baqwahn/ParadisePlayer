@@ -17,6 +17,7 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "5AFC07EE30B5F67F000E4B4A"
                BuildableName = "ParadisePlayer.app"
+               BlueprintName = "ParadisePlayer"
                ReferencedContainer = "container:ParadisePlayer.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -46,6 +47,7 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "5AFC07EE30B5F67F000E4B4A"
             BuildableName = "ParadisePlayer.app"
+            BlueprintName = "ParadisePlayer"
             ReferencedContainer = "container:ParadisePlayer.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -62,6 +64,7 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "5AFC07EE30B5F67F000E4B4A"
             BuildableName = "ParadisePlayer.app"
+            BlueprintName = "ParadisePlayer"
             ReferencedContainer = "container:ParadisePlayer.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

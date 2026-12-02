@@ -152,13 +152,24 @@ struct PlayerView: View {
     private var headerContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Titel über die volle Breite, bis zu zwei Zeilen, bei Bedarf etwas kleiner
-            Text(model.currentTrack.map { model.title(for: $0) } ?? tr("Kein Track gewählt", "No track selected"))
-                .font(Theme.title(24))
-                .tracking(-0.5)
-                .foregroundStyle(Theme.text)
-                .lineLimit(2)
-                .minimumScaleFactor(0.75)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 10) {
+                Text(model.currentTrack.map { model.title(for: $0) } ?? tr("Kein Track gewählt", "No track selected"))
+                    .font(Theme.title(24))
+                    .tracking(-0.5)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                // „…“-Menü: Notiz und Tags, Bewerten, Kategorien, Papierkorb
+                if let track = model.currentTrack {
+                    TrackMenuButton(size: 32) {
+                        TrackMenuItems(track: track) { editingTrack = track }
+                    }
+                    .padding(.top, 2)
+                }
+            }
 
             // Interpret links, BPM und Tonart rechts
             HStack(alignment: .center, spacing: 10) {
@@ -413,8 +424,9 @@ struct PlayerView: View {
             .accessibilityLabel("Key Lock")
             .accessibilityValue(engine.keyLock ? tr("an, Tonart bleibt gleich", "on, key stays the same") : tr("aus, Tonhöhe ändert sich mit dem Tempo", "off, pitch changes with the tempo"))
 
-            Slider(value: $engine.pitchPercent, in: -range...range, step: 0.1)
-                .tint(Theme.neonPink)
+            // Pitch-Fader im Stil des Technics 1210 (Skala, Nullmarke, Mittelrastung)
+            PitchFader(value: $engine.pitchPercent, range: range)
+                .offset(y: 3)
                 .accessibilityLabel("Tempo")
 
             VStack(alignment: .trailing, spacing: 1) {
@@ -426,6 +438,7 @@ struct PlayerView: View {
                     .foregroundStyle(changed && !engine.keyLock ? Theme.neonOrange : Theme.textSecondary)
             }
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .frame(width: 76, alignment: .trailing)
 
             Button("0") { engine.pitchPercent = 0 }
@@ -438,7 +451,8 @@ struct PlayerView: View {
     private func pitchInfo(percent: Double, keyLock: Bool) -> String {
         if keyLock { return tr("Tonart bleibt", "Key stays") }
         let semitones = 12 * log2(1 + percent / 100)
-        return tr("Tonhöhe ", "Pitch ") + Self.decimal(semitones, signed: true) + tr(" HT", " st")
+        // Kurz halten, damit der Wert in die schmale Spalte passt (vorher wurde "Tonhöhe +1,3 HT" abgeschnitten)
+        return Self.decimal(semitones, signed: true) + tr(" HT", " st")
     }
 
     private static func decimal(_ value: Double, signed: Bool) -> String {

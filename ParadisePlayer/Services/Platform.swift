@@ -36,6 +36,9 @@ enum Platform {
         #endif
     }
 
+    /// Knöpfe, die beim Überfahren mit Maus oder Trackpad erscheinen: Mac und iPad.
+    static var showsHoverControls: Bool { showsKeyboardHelp }
+
     /// Bildschirm bleibt an, solange Musik läuft (nur iPhone/iPad).
     static func keepScreenOn(_ on: Bool) {
         #if os(iOS)
