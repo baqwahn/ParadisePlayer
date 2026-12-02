@@ -5,6 +5,8 @@ struct TrackListView: View {
     @State private var editingTrack: Track?
     /// Track unter dem Mauszeiger (Mac/iPad): zeigt den „…“-Knopf.
     @State private var hoveredID: String?
+    /// Track wurde direkt in der Liste angeklickt: Liste dann nicht verschieben.
+    @State private var selectedInList: String?
 
     var body: some View {
         @Bindable var model = model
@@ -126,8 +128,16 @@ struct TrackListView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .onChange(of: model.currentID) { _, id in
+                .onChange(of: model.currentID) { old, id in
                     guard let id else { return }
+                    // Laufender Track wurde nur in einen anderen Ordner verschoben: Liste bleibt stehen
+                    if let old, (old as NSString).lastPathComponent == (id as NSString).lastPathComponent { return }
+                    // Beim Anklicken in der Liste bleibt sie stehen. Nur bei Weiter/Zurück,
+                    // Wischen oder automatischem Weiterspielen rollt sie zum neuen Track.
+                    if id == selectedInList {
+                        selectedInList = nil
+                        return
+                    }
                     withAnimation { proxy.scrollTo(id, anchor: .center) }
                 }
             }
@@ -155,7 +165,10 @@ struct TrackListView: View {
                 categoryColors: model.categories(of: track).map(\.color)
             )
             .contentShape(Rectangle())
-            .onTapGesture { model.select(track) }
+            .onTapGesture {
+                selectedInList = track.id
+                model.select(track)
+            }
 
             // „…“-Knopf erscheint beim Überfahren mit der Maus (Platz ist am Mac/iPad fest reserviert,
             // damit die Zeile beim Überfahren nicht springt). Auf dem iPhone: langes Drücken.

@@ -26,7 +26,11 @@ struct PlayerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: isCompact ? 14 : 18) {
             header
-            loudnessRow
+            // Feste Höhe für die LUFS-Zeile: Die Wellenform springt nicht, wenn die Werte nachträglich erscheinen
+            ZStack(alignment: .leading) {
+                Color.clear.frame(height: 22)
+                loudnessRow
+            }
 
             WaveformScrubber(
                 waveform: model.waveform,

@@ -279,7 +279,6 @@ struct UndoToast: View {
                 .font(.subheadline)
                 .foregroundStyle(Theme.text)
                 .lineLimit(2)
-            Spacer(minLength: 8)
             Button(action: undo) {
                 Text(tr("Rückgängig", "Undo"))
                     .font(.subheadline.weight(.semibold))
@@ -299,6 +298,8 @@ struct UndoToast: View {
         .padding(.trailing, 8)
         .padding(.vertical, 10)
         .background(Color(hex: 0x1F1D22), in: Capsule())
+        // Kompakt und mittig statt über die ganze Breite
+        .frame(maxWidth: 440)
         .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
         .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
     }
