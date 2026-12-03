@@ -29,6 +29,8 @@ struct ContentView: View {
 
                 if model.folder.rootURL == nil {
                     onboarding
+                } else if Platform.isMac {
+                    macLayout
                 } else if isRegularWidth {
                     GeometryReader { geo in
                         if geo.size.width > geo.size.height, model.settings.landscapeLayout == .stacked, geo.size.height < 600 {
@@ -198,6 +200,31 @@ struct ContentView: View {
             }
         }
         .tint(Theme.text)
+    }
+
+    /// Mac: Player in voller Höhe, darunter immer etwa 1 cm Luft. Das Fenster lässt sich
+    /// nicht kleiner ziehen, als Player plus Rand brauchen (siehe windowResizability).
+    @ViewBuilder
+    private var macLayout: some View {
+        if model.settings.landscapeLayout == .sideBySide {
+            HStack(spacing: 0) {
+                TrackListView()
+                    .frame(minWidth: 340, idealWidth: 420, maxWidth: 440)
+                VStack(spacing: 0) {
+                    PlayerView(showEQ: $showEQ)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 40)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        } else {
+            VStack(spacing: 0) {
+                PlayerView(showEQ: $showEQ)
+                    .fixedSize(horizontal: false, vertical: true)
+                TrackListView()
+                    .frame(minHeight: 220)
+            }
+        }
     }
 
     private var onboarding: some View {

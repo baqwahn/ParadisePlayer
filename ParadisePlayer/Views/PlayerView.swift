@@ -178,8 +178,9 @@ struct PlayerView: View {
             // Interpret links, BPM und Tonart rechts
             HStack(alignment: .center, spacing: 10) {
                 Text(model.currentTrack.flatMap { model.artist(for: $0) } ?? " ")
-                    .font(.subheadline)
+                    .font(Theme.title(19, weight: .medium))
                     .foregroundStyle(Theme.textBody)
+                    .minimumScaleFactor(0.85)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)

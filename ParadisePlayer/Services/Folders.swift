@@ -94,12 +94,13 @@ extension AppModel {
     }
 
     /// Verschiebt einen Track in einen Ordner. Bewertung, Notiz und Kategorien wandern mit.
-    func moveTrack(_ track: Track, toFolder rawTarget: String, registerForUndo: Bool = true) {
-        guard let root = folder.rootURL else { return }
+    @discardableResult
+    func moveTrack(_ track: Track, toFolder rawTarget: String, registerForUndo: Bool = true) -> Track? {
+        guard let root = folder.rootURL else { return nil }
         var target = rawTarget
         while target.hasSuffix("/") { target.removeLast() }
         let source = folderPath(of: track)
-        guard source != target else { return }
+        guard source != target else { return nil }
         do {
             let newURL = try ICloudFiles.move(track.url, toFolder: target, root: root)
             let name = newURL.lastPathComponent
@@ -119,14 +120,36 @@ extension AppModel {
             if registerForUndo {
                 registerUndo(.move(track: moved, fromFolder: source, toFolder: target))
             }
+            return moved
         } catch {
             errorMessage = tr("Verschieben fehlgeschlagen: \(error.localizedDescription)",
                               "Moving failed: \(error.localizedDescription)")
+            return nil
         }
     }
 
     /// „Neuer Ordner …“ aus dem Track-Menü: Ordner anlegen und Track hineinschieben.
-    func createFolderAndMove(named name: String, track: Track?) {
+    /// Verschiebt mehrere Tracks auf einmal (z. B. alle mit Herz). Ein Rückgängig für alle.
+    func moveTracks(_ list: [Track], toFolder rawTarget: String) {
+        var target = rawTarget
+        while target.hasSuffix("/") { target.removeLast() }
+        var moved: [(track: Track, fromFolder: String)] = []
+        for track in list {
+            let from = folderPath(of: track)
+            guard from != target else { continue }
+            if let now = moveTrack(track, toFolder: target, registerForUndo: false) {
+                moved.append((now, from))
+            }
+        }
+        guard !moved.isEmpty else { return }
+        if moved.count == 1 {
+            registerUndo(.move(track: moved[0].track, fromFolder: moved[0].fromFolder, toFolder: target))
+        } else {
+            registerUndo(.moveMany(items: moved, toFolder: target))
+        }
+    }
+
+    func createFolderAndMove(named name: String, tracks list: [Track]) {
         guard let root = folder.rootURL, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         do {
             let created = try ICloudFiles.createFolder(named: name, root: root)
@@ -134,7 +157,7 @@ extension AppModel {
                 subfolders.append(created)
                 subfolders.sort { $0.localizedStandardCompare($1) == .orderedAscending }
             }
-            if let track { moveTrack(track, toFolder: created) }
+            if !list.isEmpty { moveTracks(list, toFolder: created) }
         } catch {
             errorMessage = tr("Ordner konnte nicht angelegt werden: \(error.localizedDescription)",
                               "The folder could not be created: \(error.localizedDescription)")

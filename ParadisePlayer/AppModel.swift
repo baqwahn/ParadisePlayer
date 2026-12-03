@@ -57,7 +57,7 @@ final class AppModel {
     var subfolders: [String] = []
     var folderFilter: String?
     /// „Neuer Ordner …“ wurde im Track-Menü gewählt: Eingabefenster für diesen Track zeigen.
-    var newFolderRequest: Track?
+    var newFolderRequest: [Track] = []
     var showNewFolderPrompt = false
     var sort: TrackSort = .name
 

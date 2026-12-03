@@ -8,11 +8,16 @@ enum UndoAction {
     case trash(track: Track, trashURL: URL, info: TrackInfo, index: Int, wasCurrent: Bool)
     /// Track wurde in einen anderen Ordner verschoben.
     case move(track: Track, fromFolder: String, toFolder: String)
+    /// Mehrere Tracks auf einmal verschoben (z. B. alle mit Herz).
+    case moveMany(items: [(track: Track, fromFolder: String)], toFolder: String)
 
     var message: String {
         switch self {
         case .rating: tr("Behalten, weiter zum nächsten Track", "Kept, on to the next track")
         case .trash: tr("In den Papierkorb verschoben", "Moved to trash")
+        case .moveMany(let items, let to):
+            to.isEmpty ? tr("\(items.count) Tracks in den Hauptordner verschoben", "\(items.count) tracks moved to the main folder")
+                       : tr("\(items.count) Tracks verschoben nach „\(to)“", "\(items.count) tracks moved to “\(to)”")
         case .move(_, _, let to):
             to.isEmpty ? tr("In den Hauptordner verschoben", "Moved to the main folder")
                        : tr("Verschoben nach „\(to)“", "Moved to “\(to)”")
@@ -49,6 +54,13 @@ extension AppModel {
         case .rating(let track, let oldRating, let reselect):
             store.update(track.id) { $0.rating = oldRating }
             if reselect, tracks.contains(where: { $0.id == track.id }) { select(track) }
+
+        case .moveMany(let items, _):
+            for item in items {
+                if let current = tracks.first(where: { $0.id == item.track.id }) {
+                    moveTrack(current, toFolder: item.fromFolder, registerForUndo: false)
+                }
+            }
 
         case .move(let track, let from, _):
             if let current = tracks.first(where: { $0.id == track.id }) {

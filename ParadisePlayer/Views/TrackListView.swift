@@ -73,16 +73,37 @@ struct TrackListView: View {
                     .accessibilityLabel(tr("Nach Kategorie filtern", "Filter by category"))
                 }
 
-                // Ordner-Filter: nur sichtbar, wenn es Unterordner gibt
-                if !model.subfolders.isEmpty {
+                // Ordner: Filter für die Liste und „Alle angezeigten verschieben nach …“
+                if model.folder.rootURL != nil {
                     Menu {
-                        Picker(tr("Ordner", "Folder"), selection: $model.folderFilter) {
-                            Text(tr("Alle Ordner", "All folders")).tag(String?.none)
-                            Text(tr("Nur Hauptordner", "Main folder only")).tag(String?.some(""))
-                            ForEach(model.subfolders, id: \.self) { folder in
-                                Text(folder).tag(String?.some(folder))
+                        if !model.subfolders.isEmpty {
+                            Picker(tr("Anzeigen", "Show"), selection: $model.folderFilter) {
+                                Text(tr("Alle Ordner", "All folders")).tag(String?.none)
+                                Text(tr("Nur Hauptordner", "Main folder only")).tag(String?.some(""))
+                                ForEach(model.subfolders, id: \.self) { folder in
+                                    Text(folder).tag(String?.some(folder))
+                                }
                             }
                         }
+
+                        let shown = model.visibleTracks
+                        Section(tr("Alle \(shown.count) angezeigten Tracks verschieben nach", "Move all \(shown.count) shown tracks to")) {
+                            Button { model.moveTracks(shown, toFolder: "") } label: {
+                                Label(tr("Hauptordner", "Main folder"), systemImage: "folder")
+                            }
+                            ForEach(model.subfolders, id: \.self) { folder in
+                                Button { model.moveTracks(shown, toFolder: folder) } label: {
+                                    Label(folder, systemImage: "folder")
+                                }
+                            }
+                            Button {
+                                model.newFolderRequest = shown
+                                model.showNewFolderPrompt = true
+                            } label: {
+                                Label(tr("Neuer Ordner …", "New folder …"), systemImage: "folder.badge.plus")
+                            }
+                        }
+                        .disabled(shown.isEmpty)
                     } label: {
                         let active = model.folderFilter != nil
                         Image(systemName: active ? "folder.fill" : "folder")
@@ -96,7 +117,7 @@ struct TrackListView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .accessibilityLabel(tr("Nach Ordner filtern", "Filter by folder"))
+                    .accessibilityLabel(tr("Ordner", "Folders"))
                 }
             }
             .padding(.horizontal, 16)
@@ -272,7 +293,10 @@ struct TrackRow: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     if let artist {
-                        Text(artist).lineLimit(1)
+                        Text(artist)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.textBody)
+                            .lineLimit(1)
                     }
                     if !categoryColors.isEmpty {
                         HStack(spacing: 3) {

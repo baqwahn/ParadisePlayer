@@ -50,7 +50,7 @@ struct TrackMenuItems: View {
             }
             Divider()
             Button {
-                model.newFolderRequest = track
+                model.newFolderRequest = [track]
                 model.showNewFolderPrompt = true
             } label: {
                 Label(tr("Neuer Ordner …", "New folder …"), systemImage: "folder.badge.plus")
@@ -118,12 +118,12 @@ struct NewFolderPrompt: ViewModifier {
         )) {
             TextField(tr("Name, z. B. Warm-up", "Name, e.g. Warm-up"), text: $name)
             Button(tr("Anlegen und verschieben", "Create and move")) {
-                model.createFolderAndMove(named: name, track: model.newFolderRequest)
-                model.newFolderRequest = nil
+                model.createFolderAndMove(named: name, tracks: model.newFolderRequest)
+                model.newFolderRequest = []
                 name = ""
             }
             Button(tr("Abbrechen", "Cancel"), role: .cancel) {
-                model.newFolderRequest = nil
+                model.newFolderRequest = []
                 name = ""
             }
         } message: {
