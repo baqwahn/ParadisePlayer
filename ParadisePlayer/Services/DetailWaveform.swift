@@ -6,7 +6,8 @@ import Foundation
 nonisolated struct DetailWaveform: Sendable {
     static let pointsPerSecond = 150.0
     /// So viele Tracks bleiben im Zwischenspeicher, ältere werden gelöscht.
-    static let cacheLimit = 300
+    /// Großzügig, damit beim Vorab-Analysieren ganzer Ordner nichts gleich wieder gelöscht wird (ca. 200 KB je Track).
+    static let cacheLimit = 2000
 
     var peaks: [UInt8]
     var low: [UInt8]

@@ -72,10 +72,15 @@ struct SettingsView: View {
                         .onChange(of: model.settings.preloadBPM) { _, on in
                             if on { model.startPreload() }
                         }
+                    Toggle(tr("Wellenform und LUFS vorab berechnen", "Calculate waveform and LUFS in advance"), isOn: $model.settings.preloadAnalysis)
+                        .tint(Theme.toggleTint)
+                        .onChange(of: model.settings.preloadAnalysis) { _, on in
+                            if on { model.startPreload() }
+                        }
                 } header: {
                     Text(tr("BPM-Analyse", "BPM analysis"))
                 } footer: {
-                    Text(tr("Gilt nur für Tracks ohne BPM-Tag. Werte aus den Tags (z. B. von Mixed In Key) haben immer Vorrang. Tags aller geladenen Tracks liest die App immer vorab; mit dem Schalter misst sie zusätzlich das Tempo aller Tracks ohne BPM-Tag, einen nach dem anderen.", "Only applies to tracks without a BPM tag. Values from tags (e.g. from Mixed In Key) always take priority. The app always reads the tags of all downloaded tracks in advance; with the switch it also measures the tempo of all tracks without a BPM tag, one after another."))
+                    Text(tr("Gilt nur für Tracks ohne BPM-Tag. Werte aus den Tags (z. B. von Mixed In Key) haben immer Vorrang. Tags aller geladenen Tracks liest die App immer vorab; mit den Schaltern misst sie zusätzlich das Tempo aller Tracks ohne BPM-Tag und berechnet Wellenform und LUFS vorab, einen Track nach dem anderen (am Mac etwa 2–4 s je Track, ca. 200 KB Speicher je Track).", "Only applies to tracks without a BPM tag. Values from tags (e.g. from Mixed In Key) always take priority. The app always reads the tags of all downloaded tracks in advance; with the switches it also measures the tempo of all tracks without a BPM tag and calculates waveform and LUFS in advance, one track after another (on a Mac about 2–4 s per track, about 200 KB of storage per track)."))
                 }
 
                 Section {

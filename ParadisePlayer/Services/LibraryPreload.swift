@@ -13,7 +13,8 @@ extension AppModel {
         let analyzeBPM = settings.preloadBPM
         let candidates = tracks.filter(\.isDownloaded)
         let needTags = candidates.filter { store.info($0.id).tagsVersion < MetadataReader.version }
-        guard !needTags.isEmpty || (analyzeBPM && candidates.contains { store.info($0.id).bpm == nil }) else { return }
+        let analyzeAudio = settings.preloadAnalysis
+        guard !needTags.isEmpty || (analyzeBPM && candidates.contains { store.info($0.id).bpm == nil }) || analyzeAudio else { return }
 
         preloadTask = Task { [weak self] in
             guard let self else { return }
@@ -45,6 +46,42 @@ extension AppModel {
                     if Task.isCancelled { return }
                     if let bpm, self.store.info(track.id).bpm == nil {
                         self.store.update(track.id) { $0.bpm = bpm; $0.bpmFromTag = false }
+                    }
+                }
+            }
+            // 3. Wellenform und LUFS in einem Durchgang, dazu die Fake-320-Prüfung
+            if analyzeAudio {
+                let needAnalysis = self.tracks.filter { track in
+                    guard track.isDownloaded else { return false }
+                    let info = self.store.info(track.id)
+                    let key = WaveformGenerator.cacheKey(id: track.id, size: track.fileSize)
+                    return info.lufs == nil
+                        || info.spectrumVersion < SpectrumAnalyzer.version
+                        || !WaveformGenerator.isCached(key: key)
+                }
+                for (i, track) in needAnalysis.enumerated() {
+                    if Task.isCancelled { return }
+                    self.preloadProgress = (i, needAnalysis.count, tr("Analyse", "Analysis"))
+                    // Der laufende Track wird von der normalen Analyse erledigt
+                    if track.id == self.currentID { continue }
+                    let url = track.url
+                    let key = WaveformGenerator.cacheKey(id: track.id, size: track.fileSize)
+                    let needSpectrum = self.store.info(track.id).spectrumVersion < SpectrumAnalyzer.version
+                    let (loudness, spectrum) = await Task.detached(priority: .background) {
+                        let loudness = try? TrackAnalyzer.preanalyze(url: url, cacheKey: key)
+                        let spectrum = needSpectrum ? (try? SpectrumAnalyzer.analyze(url: url)) : nil
+                        return (loudness, spectrum)
+                    }.value
+                    if Task.isCancelled { return }
+                    self.store.update(track.id) { info in
+                        if let loudness {
+                            info.lufs = loudness.integratedLUFS
+                            info.truePeak = loudness.truePeakDB
+                        }
+                        if needSpectrum {
+                            info.spectrum = spectrum
+                            info.spectrumVersion = SpectrumAnalyzer.version
+                        }
                     }
                 }
             }
