@@ -22,6 +22,7 @@ struct PlayerKeyCommands: ViewModifier {
             ("K", "Key Lock"),
             ("V", tr("Vorhören an / aus", "Preview on / off")),
             ("E", tr("Track bearbeiten (Notiz, Tags)", "Edit track (note, tags)")),
+            ("+  −", tr("Wellenform hinein- / herauszoomen", "Zoom waveform in / out")),
             ("⌘Z", tr("Rückgängig", "Undo")),
         ]
     }
@@ -84,6 +85,10 @@ struct PlayerKeyCommands: ViewModifier {
             model.previewMode.toggle()
         case "e":
             model.editRequest = current
+        case "+", "=":
+            withAnimation(.easeOut(duration: 0.2)) { model.waveformZoom = AppModel.zoomStep(model.waveformZoom, in: true) }
+        case "-":
+            withAnimation(.easeOut(duration: 0.2)) { model.waveformZoom = AppModel.zoomStep(model.waveformZoom, in: false) }
         default:
             return .ignored
         }

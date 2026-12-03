@@ -95,6 +95,8 @@ struct SettingsView: View {
                     #else
                     .pickerStyle(.inline)
                     #endif
+                    Toggle(tr("Peak-Anzeige am Rand", "Peak marks at the edge"), isOn: $model.settings.showPeakMarks)
+                        .tint(Theme.toggleTint)
                     Toggle(tr("Abschnitte anzeigen", "Show sections"), isOn: $model.settings.showCuePoints)
                         .tint(Theme.toggleTint)
                     Toggle(tr("Beatraster im Zoom", "Beat grid when zoomed"), isOn: $model.settings.showBeatGrid)

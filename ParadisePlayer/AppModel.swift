@@ -35,6 +35,15 @@ final class AppModel {
     var cuePoints: [CuePoint] = []
     /// In dieser Sitzung schon gespielte Tracks (für die Sortierung „Passend“).
     var playedIDs: Set<String> = []
+    /// Zoomstufe der Wellenform (1 = ganzer Track, bis 32×).
+    var waveformZoom: CGFloat = 1
+
+    /// Nächste Zoomstufe: 1, 2, 4, 8, 16, 32.
+    nonisolated static func zoomStep(_ zoom: CGFloat, in zoomIn: Bool) -> CGFloat {
+        let level = log2(max(1, zoom))
+        let next = zoomIn ? floor(level + 0.01) + 1 : ceil(level - 0.01) - 1
+        return min(32, max(1, pow(2, next)))
+    }
     /// Tastenkürzel „E“: Bearbeiten-Fenster für diesen Track öffnen.
     var editRequest: Track?
     /// Vorladen im Hintergrund (Tags, BPM): Fortschritt für die Anzeige über der Liste.

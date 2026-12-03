@@ -18,6 +18,8 @@ struct WaveformScrubber: View {
     var showLoudness = true
     var target: Double = -14
     var palette: WaveformPalette = .sunset
+    /// Peak-Markierungen am Rand (True Peak oben, Übersteuerung oben/unten) ein- oder ausblenden.
+    var showPeaks = true
     /// Automatisch erkannte Abschnitte, als Marker eingezeichnet.
     var cuePoints: [CuePoint] = []
     /// Hochaufgelöste Wellenform für den Zoom (optional, sonst wird die Übersicht vergrößert).
@@ -36,7 +38,8 @@ struct WaveformScrubber: View {
     @State private var scrubStartTime: Double?
     @State private var lastLiveSeek = Date.distantPast
 
-    @State private var zoom: CGFloat = 1
+    /// Zoomstufe liegt im AppModel, damit auch Tasten (+/−) und Knöpfe sie ändern können.
+    @Binding var zoom: CGFloat
     @GestureState private var pinch: CGFloat = 1
     @State private var lastPinchEnd = Date.distantPast
 
@@ -385,7 +388,7 @@ struct WaveformScrubber: View {
         context.fill(midPath.played, with: .color(palette.mid))
         context.fill(highPath.played, with: .color(palette.high))
 
-        context.fill(clipMarks, with: .color(Theme.danger))
+        if showPeaks { context.fill(clipMarks, with: .color(Theme.danger)) }
 
         var line = Path()
         line.move(to: CGPoint(x: 0, y: mid))
@@ -469,7 +472,7 @@ struct WaveformScrubber: View {
             ctx.fill(midArea, with: .color(palette.mid))
             ctx.fill(highArea, with: .color(palette.high))
         }
-        context.fill(clipMarks, with: .color(Theme.danger))
+        if showPeaks { context.fill(clipMarks, with: .color(Theme.danger)) }
 
         var line = Path()
         line.move(to: CGPoint(x: 0, y: mid))
@@ -517,7 +520,7 @@ struct WaveformScrubber: View {
 
         // True Peak je Abschnitt: orange über -1 dBTP, rot über 0 dBTP
         let peaks = loudness.peaks
-        if !peaks.isEmpty {
+        if showPeaks, !peaks.isEmpty {
             var warn = Path(), over = Path()
             let w = max(2, size.width / CGFloat(Double(peaks.count) * span))
             for (i, p) in peaks.enumerated() where p > -1 {

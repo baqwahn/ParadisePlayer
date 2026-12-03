@@ -30,6 +30,15 @@ struct PlayerView: View {
             ZStack(alignment: .leading) {
                 Color.clear.frame(height: 22)
                 loudnessRow
+                // Mac: Zoom-Knöpfe rechts über der Wellenform (mit Trackpad geht auch Aufziehen)
+                if Platform.isMac && model.currentTrack != nil {
+                    HStack(spacing: 6) {
+                        Spacer()
+                        zoomButton("minus", enabled: model.waveformZoom > 1, zoomIn: false)
+                        zoomButton("plus", enabled: model.waveformZoom < WaveformScrubber.maxZoom, zoomIn: true)
+                    }
+                    .padding(.top, -6)
+                }
             }
 
             WaveformScrubber(
@@ -43,10 +52,12 @@ struct PlayerView: View {
                 showLoudness: model.settings.showLoudnessCurve,
                 target: model.settings.loudnessTarget,
                 palette: model.settings.waveformPalette,
+                showPeaks: model.settings.showPeakMarks,
                 cuePoints: model.settings.showCuePoints ? model.cuePoints : [],
                 detail: model.detailWaveform,
                 beatGrid: model.settings.showBeatGrid ? model.beatGrid : nil,
-                height: isCompact ? 165 : 180
+                height: isCompact ? 165 : 180,
+                zoom: Binding(get: { model.waveformZoom }, set: { model.waveformZoom = $0 })
             )
 
             timeRow
@@ -86,6 +97,26 @@ struct PlayerView: View {
         case .ready: model.waveform == nil
         case .failed, .idle: false
         }
+    }
+
+    // MARK: Zoom (Mac)
+
+    private func zoomButton(_ symbol: String, enabled: Bool, zoomIn: Bool) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) {
+                model.waveformZoom = AppModel.zoomStep(model.waveformZoom, in: zoomIn)
+            }
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(enabled ? Theme.text : Theme.textSecondary.opacity(0.5))
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Theme.surfaceRaised))
+                .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(zoomIn ? tr("Hineinzoomen", "Zoom in") : tr("Herauszoomen", "Zoom out"))
     }
 
     // MARK: Kopf
