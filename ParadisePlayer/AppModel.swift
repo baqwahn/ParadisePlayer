@@ -35,6 +35,12 @@ final class AppModel {
     var cuePoints: [CuePoint] = []
     /// In dieser Sitzung schon gespielte Tracks (für die Sortierung „Passend“).
     var playedIDs: Set<String> = []
+    /// Abgleich zwischen Geräten (Datei im Musikordner)
+    @ObservationIgnored var syncTask: Task<Void, Never>?
+    @ObservationIgnored var isSyncing = false
+    @ObservationIgnored var applyingRemoteSettings = false
+    /// Suchbegriff für die Trackliste (Titel, Interpret, Notiz, Dateiname)
+    var searchText = ""
     /// Zoomstufe der Wellenform (1 = ganzer Track, bis 32×).
     var waveformZoom: CGFloat = 1
 
@@ -72,7 +78,14 @@ final class AppModel {
 
     var settings = AppSettings.load() {
         didSet {
+            // Kategorien geändert: Zeitstempel setzen und mit anderen Geräten abgleichen
+            if oldValue.categories != settings.categories && !applyingRemoteSettings {
+                settings.categoriesModified = Date()
+                scheduleSync()
+            }
             settings.save()
+            updateNormalization()
+            engine.volume = Float(settings.volume)
             if settings.ratingStyle == .heart, filter == .rated { filter = .top }
             let range = settings.pitchRange
             if abs(engine.pitchPercent) > range {
@@ -87,6 +100,8 @@ final class AppModel {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
 
     init() {
+        engine.volume = Float(settings.volume)
+        store.onUserChange = { [weak self] in self?.scheduleSync() }
         engine.onTrackFinished = { [weak self] in
             guard let self, self.settings.autoPlayNext else { return }
             self.next()
@@ -109,9 +124,18 @@ final class AppModel {
     }
 
     var visibleTracks: [Track] {
+        let query = searchText.trimmingCharacters(in: .whitespaces)
         let filtered = tracks.filter { track in
             if let folderFilter, folderPath(of: track) != folderFilter { return false }
             let info = store.info(track.id)
+            if !query.isEmpty {
+                let haystack = [info.title ?? track.parsedTitle, info.artist ?? track.parsedArtist ?? "",
+                                info.note ?? "", track.fileName].joined(separator: " ")
+                // Alle Suchwörter müssen vorkommen, Groß-/Kleinschreibung und Akzente egal
+                let words = query.split(separator: " ")
+                guard words.allSatisfy({ haystack.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil })
+                else { return false }
+            }
             switch categoryFilter {
             case .any: break
             case .none: if !info.categories.isEmpty { return false }
@@ -240,6 +264,7 @@ final class AppModel {
             readMissingQuality()
             startPreload()
             await refreshSubfolders()
+            await syncNow()
         } catch {
             errorMessage = tr("Der Ordner konnte nicht gelesen werden: \(error.localizedDescription)", "The folder could not be read: \(error.localizedDescription)")
         }
@@ -249,6 +274,8 @@ final class AppModel {
 
     func select(_ track: Track, autoplay: Bool = true) {
         if let previous = currentID { playedIDs.insert(previous) }
+        // Lautheitsausgleich schon vor dem Abspielen setzen (falls LUFS bekannt)
+        updateNormalization(for: track.id)
         loadTask?.cancel()
         previewTask?.cancel()
         previewStage = nil
@@ -331,6 +358,29 @@ final class AppModel {
     func userSeek(to time: TimeInterval) {
         suspendPreviewForManualControl()
         engine.seek(to: time)
+    }
+
+    // MARK: Lautheitsausgleich
+
+    /// Ausgleich in dB, der für den Track gelten würde: Ziel minus gemessene Lautheit.
+    /// Anheben höchstens so weit, dass der True Peak unter −1 dBTP bleibt (kein Übersteuern).
+    func normalizationGain(for id: String?) -> Double? {
+        guard let id else { return nil }
+        let info = store.info(id)
+        guard let lufs = info.lufs else { return nil }
+        var delta = settings.loudnessTarget - lufs
+        if delta > 0 {
+            let headroom = max(0, -1 - (info.truePeak ?? -1))
+            delta = min(delta, headroom)
+        }
+        return delta
+    }
+
+    /// Setzt den Ausgleich in der Wiedergabe (0, wenn ausgeschaltet oder LUFS unbekannt).
+    func updateNormalization(for id: String? = nil) {
+        let target = id ?? currentID
+        let gain = settings.normalizeLoudness ? (normalizationGain(for: target) ?? 0) : 0
+        engine.normalizationDB = Float(gain)
     }
 
     // MARK: Tags bearbeiten
@@ -805,7 +855,10 @@ final class AppModel {
                 $0.lufs = loudness.integratedLUFS
                 $0.truePeak = loudness.truePeakDB
             }
-            if currentID == id { loudnessCurve = loudness }
+            if currentID == id {
+                loudnessCurve = loudness
+                updateNormalization()
+            }
         }
 
         // Höhen prüfen: erkennt hochgerechnete MP3s ("Fake-320") und aus MP3 umgewandelte WAV/FLAC

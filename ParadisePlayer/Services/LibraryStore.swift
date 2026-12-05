@@ -9,6 +9,8 @@ final class LibraryStore {
 
     private let fileURL: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// Wird nach Änderungen des Nutzers aufgerufen (Abgleich mit anderen Geräten anstoßen).
+    @ObservationIgnored var onUserChange: (() -> Void)?
 
     init() {
         let dir = URL.applicationSupportDirectory
@@ -32,6 +34,20 @@ final class LibraryStore {
     }
 
     func update(_ id: String, _ change: (inout TrackInfo) -> Void) {
+        let before = info(id)
+        var info = before
+        change(&info)
+        // Hat sich etwas geändert, das der Nutzer gesetzt hat? Dann Zeitstempel für den Abgleich.
+        let userChanged = !SyncedTrack(before, modified: .distantPast)
+            .sameData(as: SyncedTrack(info, modified: .distantPast))
+        if userChanged { info.userModified = Date() }
+        infos[id] = info
+        scheduleSave()
+        if userChanged { onUserChange?() }
+    }
+
+    /// Übernimmt einen Stand von einem anderen Gerät (ohne neuen Zeitstempel).
+    func applyRemote(_ id: String, _ change: (inout TrackInfo) -> Void) {
         var info = info(id)
         change(&info)
         infos[id] = info
@@ -42,15 +58,20 @@ final class LibraryStore {
     func removeCategory(_ categoryID: UUID) {
         for (key, var info) in infos where info.categories.contains(categoryID) {
             info.categories.removeAll { $0 == categoryID }
+            info.userModified = Date()
             infos[key] = info
         }
         scheduleSave()
+        onUserChange?()
     }
 
     /// Setzt gespeicherte Infos wieder ein (Rückgängig nach Papierkorb).
     func restore(_ id: String, _ info: TrackInfo) {
+        var info = info
+        info.userModified = Date()
         infos[id] = info
         scheduleSave()
+        onUserChange?()
     }
 
     func remove(_ id: String) {

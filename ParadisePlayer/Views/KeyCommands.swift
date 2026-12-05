@@ -23,6 +23,7 @@ struct PlayerKeyCommands: ViewModifier {
             ("V", tr("Vorhören an / aus", "Preview on / off")),
             ("E", tr("Track bearbeiten (Notiz, Tags)", "Edit track (note, tags)")),
             ("+  −", tr("Wellenform hinein- / herauszoomen", "Zoom waveform in / out")),
+            ("⌘F", tr("Suchen in der Trackliste", "Search the track list")),
             ("⌘Z", tr("Rückgängig", "Undo")),
         ]
     }

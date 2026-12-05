@@ -21,6 +21,9 @@ struct ContentView: View {
     @State private var showEQ = false
     @State private var showList = false
     @State private var listDetent: PresentationDetent = .large
+    /// Dateien werden gerade über das Fenster gezogen.
+    @State private var dropTargeted = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -49,7 +52,8 @@ struct ContentView: View {
                             // iPad quer: Liste links, Player rechts
                             HStack(spacing: 0) {
                                 TrackListView().frame(maxWidth: 440)
-                                ScrollView { PlayerView(showEQ: $showEQ) }
+                                // Player immer komplett sichtbar, bei wenig Höhe verkleinert
+                                FitToHeight { PlayerView(showEQ: $showEQ).padding(.bottom, 8) }
                                     .frame(maxWidth: .infinity)
                             }
                         } else {
@@ -70,12 +74,8 @@ struct ContentView: View {
                             Rectangle()
                                 .fill(Theme.border)
                                 .frame(width: 1)
-                            ScrollView {
-                                PlayerView(showEQ: $showEQ)
-                                    .padding(.bottom, 12)
-                            }
-                            .scrollBounceBehavior(.basedOnSize)
-                            .frame(maxWidth: .infinity)
+                            FitToHeight { PlayerView(showEQ: $showEQ).padding(.bottom, 8) }
+                                .frame(maxWidth: .infinity)
                         }
                     }
                     .deferBottomSystemGestures()
@@ -94,14 +94,41 @@ struct ContentView: View {
                 } else {
                     // iPhone hochkant: Player über den ganzen Bildschirm, Liste als eigenes Fenster
                     VStack(spacing: 12) {
-                        PlayerView(showEQ: $showEQ)
-                        Spacer(minLength: 0)
+                        // Füllt den Platz bis zur Leiste; ist er zu klein (z. B. Front-Bildschirm), wird der Player verkleinert
+                        FitToHeight { PlayerView(showEQ: $showEQ) }
                         UpNextBar { showList = true }
                             .padding(.horizontal, 12)
                             .padding(.bottom, 8)
                     }
                     // Wischgesten am unteren Rand (Home, Einhandmodus) erst beim zweiten Wischen
                     .deferBottomSystemGestures()
+                }
+            }
+            // Dateien oder Ordner aus dem Finder ins Fenster ziehen
+            .dropDestination(for: URL.self) { urls, _ in
+                model.handleDrop(urls)
+                return !urls.isEmpty
+            } isTargeted: { dropTargeted = $0 }
+            .overlay {
+                if dropTargeted {
+                    RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
+                        .strokeBorder(Theme.neonPink, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                        .background(
+                            RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
+                                .fill(Theme.neonPink.opacity(0.08))
+                        )
+                        .overlay {
+                            Label(model.folder.rootURL == nil
+                                  ? tr("Musikordner hier ablegen", "Drop music folder here")
+                                  : tr("Hier ablegen: Ordner öffnen oder Tracks hinzufügen", "Drop here: open folder or add tracks"),
+                                  systemImage: "square.and.arrow.down")
+                                .font(.headline)
+                                .foregroundStyle(Theme.text)
+                                .padding(.horizontal, 16).padding(.vertical, 10)
+                                .background(Capsule().fill(Theme.background.opacity(0.9)))
+                        }
+                        .padding(8)
+                        .allowsHitTesting(false)
                 }
             }
             .playerKeyCommands()
@@ -117,13 +144,20 @@ struct ContentView: View {
                 }
                 #if os(iOS)
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text("PARADISE PLAYER")
-                            .font(.caption2.weight(.semibold))
-                            .tracking(1.4)
-                            .foregroundStyle(Theme.textSecondary)
+                    // Zwei Zeilen, wenn die Leiste hoch genug ist, sonst nur der Ordnername
+                    ViewThatFits(in: .vertical) {
+                        VStack(spacing: 0) {
+                            Text("PARADISE PLAYER")
+                                .font(.caption2.weight(.semibold))
+                                .tracking(1.4)
+                                .foregroundStyle(Theme.textSecondary)
+                            Text(model.folder.rootURL?.lastPathComponent ?? "Paradise Player")
+                                .font(Theme.title(17))
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(1)
+                        }
                         Text(model.folder.rootURL?.lastPathComponent ?? "Paradise Player")
-                            .font(Theme.title(17))
+                            .font(Theme.title(15))
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
                     }
@@ -161,7 +195,10 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showList) {
                 NavigationStack {
-                    TrackListView()
+                    // Track antippen: Fenster schließt sich, der Player ist sofort zu sehen
+                    TrackListView(onSelect: { showList = false }, useSystemSearch: true)
+                        .searchable(text: Binding(get: { model.searchText }, set: { model.searchText = $0 }),
+                                    prompt: tr("Titel, Interpret, Notiz", "Title, artist, note"))
                         .background(Theme.background)
                         .newFolderPrompt()
                         .navigationTitle(tr("Trackliste", "Track list"))
@@ -194,6 +231,16 @@ struct ContentView: View {
             // Im Listenfenster (iPhone) zeigt das Fenster selbst die Ordner-Eingabe
             .newFolderPrompt(isActive: !showList)
             .task { await model.reloadIfNeeded() }
+            // Abgleich mit anderen Geräten: jede Minute, beim Zurückkehren und beim Verlassen der App
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(60))
+                    await model.syncNow()
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .inactive { Task { await model.syncNow() } }
+            }
             .onChange(of: model.engine.isPlaying) { _, playing in
                 // Display bleibt beim Durchhören an
                 Platform.keepScreenOn(playing)

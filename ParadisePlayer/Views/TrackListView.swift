@@ -2,6 +2,11 @@ import SwiftUI
 
 struct TrackListView: View {
     @Environment(AppModel.self) private var model
+    /// Wird nach dem Antippen eines Tracks aufgerufen (iPhone: Listenfenster schließen, Player zeigen).
+    var onSelect: (() -> Void)? = nil
+    /// iPhone-Listenfenster: Suchfeld vom System (erscheint beim Herunterziehen der Liste).
+    var useSystemSearch = false
+    @FocusState private var searchFocused: Bool
     @State private var editingTrack: Track?
     /// Track unter dem Mauszeiger (Mac/iPad): zeigt den „…“-Knopf.
     @State private var hoveredID: String?
@@ -11,6 +16,8 @@ struct TrackListView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
+            if !useSystemSearch { searchField }
+
             HStack(spacing: 10) {
                 Picker("Filter", selection: $model.filter) {
                     ForEach(TrackFilter.cases(for: model.settings.ratingStyle)) {
@@ -171,10 +178,50 @@ struct TrackListView: View {
         }
     }
 
+    /// Suchfeld über der Liste (Mac, iPad, iPhone quer). ⌘F springt hinein, Esc leert es.
+    private var searchField: some View {
+        let text = Binding(get: { model.searchText }, set: { model.searchText = $0 })
+        return HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Theme.textSecondary)
+            TextField(tr("Suchen: Titel, Interpret, Notiz", "Search: title, artist, note"), text: text)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .onKeyPress(.escape) {
+                    model.searchText = ""
+                    searchFocused = false
+                    return .handled
+                }
+            if !model.searchText.isEmpty {
+                Button { model.searchText = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("Suche löschen", "Clear search"))
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(Theme.surfaceRaised))
+        .overlay(Capsule().strokeBorder(searchFocused ? Theme.neonPink.opacity(0.7) : Theme.border, lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        // ⌘F: ins Suchfeld springen (unsichtbarer Knopf nur für das Tastenkürzel)
+        .background(
+            Button("") { searchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .accessibilityHidden(true)
+        )
+    }
+
     private func row(_ track: Track) -> some View {
         let isCurrent = track.id == model.currentID
         let hovered = hoveredID == track.id
-        return HStack(spacing: 8) {
+        return ZStack(alignment: .topTrailing) {
             TrackRow(
                 title: model.title(for: track),
                 artist: model.artist(for: track),
@@ -183,20 +230,26 @@ struct TrackListView: View {
                 isCompatible: model.isCompatibleWithCurrent(track),
                 isDownloaded: track.isDownloaded,
                 heartMode: model.settings.ratingStyle == .heart,
-                categoryColors: model.categories(of: track).map(\.color)
+                categoryColors: model.categories(of: track).map(\.color),
+                reservesMenuSpace: Platform.showsHoverControls
             )
             .contentShape(Rectangle())
-            .onTapGesture {
+            // Mac/iPad: Track als Datei herausziehen (Finder, Rekordbox, Browser-Upload)
+            .trackDrag(track, title: model.title(for: track))
+            // Klick gleichzeitig mit dem Ziehen erkennen, damit sich beide nicht blockieren
+            .simultaneousGesture(TapGesture().onEnded {
                 selectedInList = track.id
                 model.select(track)
-            }
+                onSelect?()
+            })
 
-            // „…“-Knopf erscheint beim Überfahren mit der Maus (Platz ist am Mac/iPad fest reserviert,
-            // damit die Zeile beim Überfahren nicht springt). Auf dem iPhone: langes Drücken.
+            // „…“-Knopf oben rechts, erscheint beim Überfahren mit der Maus (Mac/iPad).
+            // Der Titel lässt dafür rechts Platz. Auf dem iPhone: langes Drücken.
             if Platform.showsHoverControls {
-                TrackMenuButton {
+                TrackMenuButton(size: 26) {
                     TrackMenuItems(track: track) { editingTrack = track }
                 }
+                .padding(.top, 2)
                 .opacity(hovered ? 1 : 0)
                 .allowsHitTesting(hovered)
                 .animation(.easeOut(duration: 0.12), value: hovered)
@@ -272,9 +325,13 @@ struct TrackRow: View {
     let isDownloaded: Bool
     var heartMode = false
     var categoryColors: [Color] = []
+    /// Rechts neben dem Titel Platz für den „…“-Knopf lassen (Mac/iPad).
+    var reservesMenuSpace = false
 
+    /// Aufbau: Titel über die ganze Breite, darunter Interpret,
+    /// unten Format/LUFS links und Herz, BPM, Tonart rechts in festen Spalten.
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 8) {
             Group {
                 if isCurrent {
                     Image(systemName: "waveform").foregroundStyle(Theme.neonPink)
@@ -284,13 +341,19 @@ struct TrackRow: View {
                     Color.clear
                 }
             }
-            .frame(width: 20)
+            .frame(width: 20, height: 20)
 
             VStack(alignment: .leading, spacing: 3) {
+                // 1. Titel über die volle Breite
                 Text(title)
                     .font(.body.weight(isCurrent ? .semibold : .regular))
                     .foregroundStyle(Theme.text)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, reservesMenuSpace ? 34 : 0)
+
+                // 2. Interpret, Kategorien, Sterne
                 HStack(spacing: 6) {
                     if let artist {
                         Text(artist)
@@ -305,13 +368,7 @@ struct TrackRow: View {
                             }
                         }
                     }
-                    if heartMode {
-                        if info.isHearted {
-                            Image(systemName: "heart.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(Theme.neonPink)
-                        }
-                    } else if info.rating > 0 {
+                    if !heartMode, info.rating > 0 {
                         HStack(spacing: 1) {
                             ForEach(0..<info.rating, id: \.self) { _ in
                                 Image(systemName: "star.fill").font(.system(size: 8))
@@ -323,28 +380,14 @@ struct TrackRow: View {
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
 
-                // Format, Bitrate, Samplerate und Lautheit; unter 320 kbps orange markiert
-                if info.quality != nil || info.lufs != nil {
-                    HStack(spacing: 6) {
-                        if let quality = info.quality {
-                            let fake = info.fakeHint
-                            HStack(spacing: 3) {
-                                if quality.isLowBitrate || fake != nil {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                }
-                                Text(fake.map { quality.label + " · " + $0 } ?? quality.label)
-                            }
-                            .foregroundStyle(fake != nil ? Theme.danger : quality.isLowBitrate ? Theme.neonOrange : Theme.textSecondary)
-                        }
-                        if let lufs = info.lufs {
-                            Text(String(format: "%.1f LUFS", lufs).localizedDecimal)
-                                .foregroundStyle(info.isPeakCritical ? Theme.danger : Theme.textSecondary)
-                        }
-                    }
-                    .font(.caption2.monospacedDigit())
-                    .lineLimit(1)
+                // 3. Links Format/LUFS, rechts Herz, BPM, Tonart
+                HStack(alignment: .center, spacing: 8) {
+                    qualityLine
+                    Spacer(minLength: 6)
+                    rightColumns
                 }
 
+                // 4. Notiz
                 if let note = info.note {
                     Text(note)
                         .font(.caption.italic())
@@ -352,23 +395,57 @@ struct TrackRow: View {
                         .lineLimit(1)
                 }
             }
+        }
+        .padding(.vertical, 4)
+    }
 
-            Spacer(minLength: 8)
+    /// Format, Bitrate, Samplerate und Lautheit; unter 320 kbps orange, Verdacht auf Fake rot.
+    @ViewBuilder
+    private var qualityLine: some View {
+        HStack(spacing: 6) {
+            if let quality = info.quality {
+                let fake = info.fakeHint
+                HStack(spacing: 3) {
+                    if quality.isLowBitrate || fake != nil {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                    }
+                    Text(fake.map { quality.label + " · " + $0 } ?? quality.label)
+                }
+                .foregroundStyle(fake != nil ? Theme.danger : quality.isLowBitrate ? Theme.neonOrange : Theme.textSecondary)
+            }
+            if let lufs = info.lufs {
+                Text(String(format: "%.1f LUFS", lufs).localizedDecimal)
+                    .foregroundStyle(info.isPeakCritical ? Theme.danger : Theme.textSecondary)
+            }
+        }
+        .font(.caption2.monospacedDigit())
+        .lineLimit(1)
+        .layoutPriority(-1)
+    }
 
+    /// Herz, BPM und Tonart in festen Spalten, damit sie in allen Zeilen untereinander stehen.
+    private var rightColumns: some View {
+        // Am rechten Rand: Herz – BPM – Tonart, jeweils 8 pt Abstand.
+        // Die Tonart-Badges sind alle gleich breit, dadurch stehen BPM untereinander.
+        HStack(spacing: 8) {
+            if heartMode, info.isHearted {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.neonPink)
+            }
             if let bpm = info.bpm {
                 Text(String(format: "%.1f", bpm))
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(Theme.textBody)
             }
-            // Feste Spalte für die Tonart: BPM bleiben bündig, auch wenn ein Track keine Tonart hat
-            ZStack(alignment: .trailing) {
+            ZStack {
                 if let key = info.camelot {
                     CamelotBadge(key: key, compact: true)
                         .opacity(isCompatible || isCurrent ? 1 : 0.45)
                 }
             }
-            .frame(width: 44, alignment: .trailing)
+            .frame(width: 40)
         }
-        .padding(.vertical, 4)
+        .fixedSize()
     }
 }

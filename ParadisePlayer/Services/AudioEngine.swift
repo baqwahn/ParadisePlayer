@@ -2,7 +2,7 @@ import AVFoundation
 import Observation
 
 /// Wiedergabe mit AVAudioEngine:
-/// Player -> Varispeed (Pitch wie am Plattenspieler) -> TimePitch (Key Lock) -> EQ -> Ausgang.
+/// Player -> Varispeed (Pitch wie am Plattenspieler) -> TimePitch (Key Lock) -> EQ -> Gain -> Ausgang.
 /// Bei Pitch 0 sind Varispeed und TimePitch umgangen, der Klang bleibt unverändert.
 @MainActor
 @Observable
@@ -22,6 +22,11 @@ final class AudioEngine {
     var eqGains: [Float] = [0, 0, 0] { didSet { applyEQ() } }
     var eqKills: [Bool] = [false, false, false] { didSet { applyEQ() } }
 
+    /// Lautheitsausgleich in dB (vom AppModel aus LUFS und Ziel berechnet).
+    var normalizationDB: Float = 0 { didSet { applyGain() } }
+    /// Lautstärke der App (0…1), am Mac per Regler.
+    var volume: Float = 1 { didSet { applyGain() } }
+
     var isEQActive: Bool {
         eqEnabled && (eqGains.contains { $0 != 0 } || eqKills.contains(true))
     }
@@ -36,6 +41,9 @@ final class AudioEngine {
     private let varispeed = AVAudioUnitVarispeed()
     private let timePitch = AVAudioUnitTimePitch()
     private let eq = AVAudioUnitEQ(numberOfBands: 3)
+    /// Verstärker für Lautheitsausgleich und Lautstärke (nur globalGain, kein Filter).
+    private let gain = AVAudioUnitEQ(numberOfBands: 1)
+    @ObservationIgnored private var gainTask: Task<Void, Never>?
 
     @ObservationIgnored private var file: AVAudioFile?
     @ObservationIgnored private var connectedFormat: AVAudioFormat?
@@ -50,12 +58,15 @@ final class AudioEngine {
         engine.attach(varispeed)
         engine.attach(timePitch)
         engine.attach(eq)
+        engine.attach(gain)
+        gain.bands[0].bypass = true
         configureEQBands()
         if let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2) {
             connectChain(format: format)
         }
         applyPitch()
         applyEQ()
+        applyGain()
         observeNotifications()
     }
 
@@ -221,11 +232,30 @@ final class AudioEngine {
         engine.disconnectNodeOutput(varispeed)
         engine.disconnectNodeOutput(timePitch)
         engine.disconnectNodeOutput(eq)
+        engine.disconnectNodeOutput(gain)
         engine.connect(player, to: varispeed, format: format)
         engine.connect(varispeed, to: timePitch, format: format)
         engine.connect(timePitch, to: eq, format: format)
-        engine.connect(eq, to: engine.mainMixerNode, format: format)
+        engine.connect(eq, to: gain, format: format)
+        engine.connect(gain, to: engine.mainMixerNode, format: format)
         connectedFormat = format
+    }
+
+    /// Setzt Ausgleich + Lautstärke als Verstärkung, weich über ca. 0,2 s (kein Sprung, kein Knacken).
+    private func applyGain() {
+        let volumeDB: Float = volume <= 0.001 ? -96 : 20 * log10(volume)
+        let target = max(-96, min(24, normalizationDB + volumeDB))
+        let start = gain.globalGain
+        gainTask?.cancel()
+        guard abs(target - start) > 0.05 else { gain.globalGain = target; return }
+        gainTask = Task { [weak self] in
+            let steps = 10
+            for step in 1...steps {
+                try? await Task.sleep(for: .milliseconds(20))
+                guard let self, !Task.isCancelled else { return }
+                self.gain.globalGain = start + (target - start) * Float(step) / Float(steps)
+            }
+        }
     }
 
     private func applyPitch() {

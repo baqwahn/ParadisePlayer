@@ -120,6 +120,8 @@ struct SettingsView: View {
                         Text("−16 LUFS (Apple Music)").tag(-16.0)
                         Text("−23 LUFS (EBU R 128)").tag(-23.0)
                     }
+                    Toggle(tr("Lautheit beim Abspielen angleichen", "Match loudness during playback"), isOn: $model.settings.normalizeLoudness)
+                        .tint(Theme.toggleTint)
                     Toggle(tr("LUFS-Verlauf in der Wellenform", "LUFS curve in the waveform"), isOn: $model.settings.showLoudnessCurve)
                         .tint(Theme.toggleTint)
                 } header: {

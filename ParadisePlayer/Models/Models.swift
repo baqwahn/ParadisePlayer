@@ -49,6 +49,9 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
     /// Höhen-Prüfung (Fake-320-Erkennung).
     var spectrum: SpectrumCheck?
     var spectrumVersion = 0
+    /// Zeitpunkt der letzten Änderung durch den Nutzer (Bewertung, Notiz, Kategorien, Korrekturen),
+    /// entscheidet beim Abgleich zwischen Geräten.
+    var userModified: Date?
 
     var hasEdits: Bool { titleEdited || artistEdited || bpmEdited || keyEdited }
 
@@ -56,7 +59,7 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case title, artist, bpm, bpmFromTag, camelot, rating, tagsVersion, lufs, truePeak, categories
-        case titleEdited, artistEdited, bpmEdited, keyEdited, quality, qualityVersion, note, spectrum, spectrumVersion
+        case titleEdited, artistEdited, bpmEdited, keyEdited, quality, qualityVersion, note, spectrum, spectrumVersion, userModified
     }
 
     init(from decoder: Decoder) throws {
@@ -80,6 +83,7 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
         note = try c.decodeIfPresent(String.self, forKey: .note)
         spectrum = try c.decodeIfPresent(SpectrumCheck.self, forKey: .spectrum)
         spectrumVersion = try c.decodeIfPresent(Int.self, forKey: .spectrumVersion) ?? 0
+        userModified = try c.decodeIfPresent(Date.self, forKey: .userModified)
     }
 
     /// True Peak über -1 dBTP gilt als kritisch (Gefahr von Übersteuerung nach Codierung).
@@ -232,10 +236,16 @@ nonisolated struct AppSettings: Codable, Sendable {
     var showLoudnessCurve = true
     var waveformPalette: WaveformPalette = .sunset
     var categories: [TrackCategory] = []
+    /// Zuletzt geändert (für den Abgleich zwischen Geräten).
+    var categoriesModified: Date?
     /// Abschnitts-Marker (BEAT, BREAK, DROP, OUTRO) in der Wellenform anzeigen.
     var showCuePoints = true
     var showBeatGrid = true
     var showPeakMarks = true
+    /// Lautheitsausgleich beim Abspielen: jeder Track auf die Ziel-Lautheit (Datei bleibt unverändert).
+    var normalizeLoudness = false
+    /// Lautstärke der App (0…1), am Mac per Regler.
+    var volume: Double = 1
     var landscapeLayout: LandscapeLayout = .sideBySide
     var swipeOnTitle = true
     /// Tempo aller Tracks ohne BPM-Tag vorab im Hintergrund messen (Standard: nur am Mac).
@@ -250,7 +260,7 @@ nonisolated struct AppSettings: Codable, Sendable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, showCuePoints, showBeatGrid, showPeakMarks, landscapeLayout, swipeOnTitle, preloadBPM, preloadAnalysis, previewIntro, previewBreak, previewDrop
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, categoriesModified, showCuePoints, showBeatGrid, showPeakMarks, normalizeLoudness, volume, landscapeLayout, swipeOnTitle, preloadBPM, preloadAnalysis, previewIntro, previewBreak, previewDrop
     }
 
     init(from decoder: Decoder) throws {
@@ -266,9 +276,12 @@ nonisolated struct AppSettings: Codable, Sendable {
         showLoudnessCurve = try c.decodeIfPresent(Bool.self, forKey: .showLoudnessCurve) ?? d.showLoudnessCurve
         waveformPalette = try c.decodeIfPresent(WaveformPalette.self, forKey: .waveformPalette) ?? d.waveformPalette
         categories = try c.decodeIfPresent([TrackCategory].self, forKey: .categories) ?? d.categories
+        categoriesModified = try c.decodeIfPresent(Date.self, forKey: .categoriesModified)
         showCuePoints = try c.decodeIfPresent(Bool.self, forKey: .showCuePoints) ?? d.showCuePoints
         showBeatGrid = try c.decodeIfPresent(Bool.self, forKey: .showBeatGrid) ?? d.showBeatGrid
         showPeakMarks = try c.decodeIfPresent(Bool.self, forKey: .showPeakMarks) ?? d.showPeakMarks
+        normalizeLoudness = try c.decodeIfPresent(Bool.self, forKey: .normalizeLoudness) ?? d.normalizeLoudness
+        volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? d.volume
         landscapeLayout = try c.decodeIfPresent(LandscapeLayout.self, forKey: .landscapeLayout) ?? d.landscapeLayout
         swipeOnTitle = try c.decodeIfPresent(Bool.self, forKey: .swipeOnTitle) ?? d.swipeOnTitle
         preloadBPM = try c.decodeIfPresent(Bool.self, forKey: .preloadBPM) ?? d.preloadBPM

@@ -99,6 +99,23 @@ struct PlayerView: View {
         }
     }
 
+    // MARK: Lautstärke (Mac)
+
+    private var macVolumeSlider: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.fill")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+            Slider(value: Binding(get: { model.settings.volume }, set: { model.settings.volume = $0 }), in: 0...1)
+                .tint(Theme.neonPink)
+                .frame(width: 120)
+                .accessibilityLabel(tr("Lautstärke", "Volume"))
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
     // MARK: Zoom (Mac)
 
     private func zoomButton(_ symbol: String, enabled: Bool, zoomIn: Bool) -> some View {
@@ -255,11 +272,23 @@ struct PlayerView: View {
                 if let tp = info.truePeak {
                     LoudnessChip(label: "TP", value: String(format: "%+.1f", tp), critical: info.isPeakCritical)
                 }
-                LoudnessChip(
-                    label: tr("Ziel \(Int(target))", "Target \(Int(target))"),
-                    value: abs(correction) < 0.05 ? tr("±0,0 dB", "±0.0 dB") : String(format: "%+.1f dB", correction),
-                    critical: false
-                )
+                // Antippen schaltet den Lautheitsausgleich ein/aus
+                Button {
+                    model.settings.normalizeLoudness.toggle()
+                } label: {
+                    let on = model.settings.normalizeLoudness
+                    // Eingeschaltet: tatsächlich angewendeter Wert (Anheben ist durch den True Peak begrenzt)
+                    let shown = on ? (model.normalizationGain(for: model.currentID) ?? correction) : correction
+                    LoudnessChip(
+                        label: on ? tr("Angeglichen", "Matched") : tr("Ziel \(Int(target))", "Target \(Int(target))"),
+                        value: abs(shown) < 0.05 ? tr("±0,0 dB", "±0.0 dB") : String(format: "%+.1f dB", shown),
+                        critical: false,
+                        highlighted: on
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("Lautheitsausgleich", "Loudness matching"))
+                .accessibilityValue(model.settings.normalizeLoudness ? tr("an", "on") : tr("aus", "off"))
                 // Nur als Warnung: Bitrate unter 320 kbps oder Verdacht auf hochgerechnete Datei
                 if let quality = info.quality, quality.isLowBitrate, let bitrate = quality.bitrate {
                     LoudnessChip(label: quality.format, value: "\(bitrate) kbps", critical: true)
@@ -568,6 +597,12 @@ struct PlayerView: View {
 
             Spacer()
 
+            // Mac: Lautstärkeregler (am iPhone regeln die Tasten am Gerät)
+            if Platform.isMac {
+                macVolumeSlider
+                Spacer(minLength: 12)
+            }
+
             // Rückgängig, EQ, Papierkorb: am Mac/iPad mit etwas Luft, auf dem iPhone eng (Platz für die Sterne)
             HStack(spacing: isCompact ? 2 : 12) {
                 Button { model.undo() } label: {
@@ -607,7 +642,8 @@ struct CamelotBadge: View {
             .foregroundStyle(Theme.background)
             .padding(.horizontal, compact ? 7 : 12)
             .padding(.vertical, compact ? 2 : 5)
-            .frame(minWidth: compact ? 34 : 48)
+            // In der Liste alle gleich breit (auch „12B“), damit die Spalten sauber stehen
+            .frame(minWidth: compact ? 40 : 48)
             .background(Capsule().fill(Camelot.color(for: key)))
     }
 }
@@ -625,20 +661,22 @@ struct LoudnessChip: View {
     let label: String
     let value: String
     let critical: Bool
+    /// Aktiv (z. B. Lautheitsausgleich an): pink gefüllt.
+    var highlighted = false
 
     var body: some View {
         HStack(spacing: 4) {
             Text(label.uppercased())
                 .font(.caption2.weight(.semibold))
                 .tracking(0.6)
-                .foregroundStyle(critical ? Theme.danger : Theme.textSecondary)
+                .foregroundStyle(highlighted ? Theme.background.opacity(0.75) : critical ? Theme.danger : Theme.textSecondary)
             Text(value.localizedDecimal)
                 .font(.caption.monospacedDigit().weight(.semibold))
-                .foregroundStyle(critical ? Theme.danger : Theme.text)
+                .foregroundStyle(highlighted ? Theme.background : critical ? Theme.danger : Theme.text)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(Capsule().fill(critical ? Theme.danger.opacity(0.15) : Theme.surfaceRaised))
-        .overlay(Capsule().strokeBorder(critical ? Theme.danger.opacity(0.6) : Theme.border, lineWidth: 1))
+        .background(Capsule().fill(highlighted ? Theme.neonPink : critical ? Theme.danger.opacity(0.15) : Theme.surfaceRaised))
+        .overlay(Capsule().strokeBorder(highlighted ? Theme.neonPink : critical ? Theme.danger.opacity(0.6) : Theme.border, lineWidth: 1))
     }
 }
