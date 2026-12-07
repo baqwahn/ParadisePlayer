@@ -35,9 +35,9 @@ struct TrackMenuItems: View {
             }
         }
 
-        // Echte Ordner im Musikordner
+        // Echte Ordner im Musikordner: verschieben oder kopieren
+        let current = model.folderPath(of: track)
         Menu {
-            let current = model.folderPath(of: track)
             Button { model.moveTrack(track, toFolder: "") } label: {
                 Label(tr("Hauptordner", "Main folder"), systemImage: current.isEmpty ? "checkmark" : "folder")
             }
@@ -51,12 +51,35 @@ struct TrackMenuItems: View {
             Divider()
             Button {
                 model.newFolderRequest = [track]
+                model.newFolderCopies = false
                 model.showNewFolderPrompt = true
             } label: {
                 Label(tr("Neuer Ordner …", "New folder …"), systemImage: "folder.badge.plus")
             }
         } label: {
             Label(tr("In Ordner verschieben", "Move to folder"), systemImage: "folder")
+        }
+        Menu {
+            Button { model.copyTracks([track], toFolder: "") } label: {
+                Label(tr("Hauptordner", "Main folder"), systemImage: "folder")
+            }
+            .disabled(current.isEmpty)
+            ForEach(model.subfolders, id: \.self) { folder in
+                Button { model.copyTracks([track], toFolder: folder) } label: {
+                    Label(folder, systemImage: "folder")
+                }
+                .disabled(current == folder)
+            }
+            Divider()
+            Button {
+                model.newFolderRequest = [track]
+                model.newFolderCopies = true
+                model.showNewFolderPrompt = true
+            } label: {
+                Label(tr("Neuer Ordner …", "New folder …"), systemImage: "folder.badge.plus")
+            }
+        } label: {
+            Label(tr("In Ordner kopieren", "Copy to folder"), systemImage: "doc.on.doc")
         }
 
         // Kategorien
@@ -117,12 +140,13 @@ struct NewFolderPrompt: ViewModifier {
             set: { if !$0 { model.showNewFolderPrompt = false } }
         )) {
             TextField(tr("Name, z. B. Warm-up", "Name, e.g. Warm-up"), text: $name)
-            Button(tr("Anlegen und verschieben", "Create and move")) {
+            Button(model.newFolderCopies ? tr("Anlegen und kopieren", "Create and copy") : tr("Anlegen und verschieben", "Create and move")) {
                 model.createFolderAndMove(named: name, tracks: model.newFolderRequest)
                 model.newFolderRequest = []
                 name = ""
             }
             Button(tr("Abbrechen", "Cancel"), role: .cancel) {
+                model.newFolderCopies = false
                 model.newFolderRequest = []
                 name = ""
             }

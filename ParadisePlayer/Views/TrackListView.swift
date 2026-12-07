@@ -94,20 +94,16 @@ struct TrackListView: View {
                         }
 
                         let shown = model.visibleTracks
-                        Section(tr("Alle \(shown.count) angezeigten Tracks verschieben nach", "Move all \(shown.count) shown tracks to")) {
-                            Button { model.moveTracks(shown, toFolder: "") } label: {
-                                Label(tr("Hauptordner", "Main folder"), systemImage: "folder")
-                            }
-                            ForEach(model.subfolders, id: \.self) { folder in
-                                Button { model.moveTracks(shown, toFolder: folder) } label: {
-                                    Label(folder, systemImage: "folder")
-                                }
-                            }
-                            Button {
-                                model.newFolderRequest = shown
-                                model.showNewFolderPrompt = true
+                        Section(tr("Alle \(shown.count) angezeigten Tracks", "All \(shown.count) shown tracks")) {
+                            Menu {
+                                folderTargets(for: shown, copy: false)
                             } label: {
-                                Label(tr("Neuer Ordner …", "New folder …"), systemImage: "folder.badge.plus")
+                                Label(tr("Verschieben nach", "Move to"), systemImage: "arrow.right.doc.on.clipboard")
+                            }
+                            Menu {
+                                folderTargets(for: shown, copy: true)
+                            } label: {
+                                Label(tr("Kopieren nach", "Copy to"), systemImage: "doc.on.doc")
                             }
                         }
                         .disabled(shown.isEmpty)
@@ -168,6 +164,16 @@ struct TrackListView: View {
                     }
                     withAnimation { proxy.scrollTo(id, anchor: .center) }
                 }
+                // Filter, Kategorie, Ordner oder Suche geändert: zum laufenden (bzw. zuletzt gehörten) Track springen
+                .onChange(of: filterSignature) { _, _ in
+                    scrollToCurrent(proxy, animated: false)
+                }
+                // Nach dem Start: zur Stelle, an der du aufgehört hast
+                .task(id: model.tracks.count) {
+                    guard model.currentID == nil, model.lastPlayedID != nil else { return }
+                    try? await Task.sleep(for: .milliseconds(150))
+                    scrollToCurrent(proxy, animated: false)
+                }
             }
             .overlay { emptyOverlay }
         }
@@ -175,6 +181,48 @@ struct TrackListView: View {
             EditTagsView(track: track)
                 .presentationBackground(Theme.background)
                 .macSheetSize()
+        }
+    }
+
+    /// Ändert sich, sobald sich Filter, Kategorie, Ordner oder Suche ändern.
+    private var filterSignature: String {
+        "\(model.filter.rawValue)|\(model.categoryFilter)|\(model.folderFilter ?? "*")|\(model.searchText)"
+    }
+
+    /// Rollt zum laufenden Track, sonst zum zuletzt gehörten (falls er in der Liste steht).
+    private func scrollToCurrent(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let id = model.currentID ?? model.lastPlayedID,
+              model.visibleTracks.contains(where: { $0.id == id }) else { return }
+        Task {
+            // Kurz warten, bis die Liste nach dem Filtern neu aufgebaut ist
+            try? await Task.sleep(for: .milliseconds(60))
+            if animated { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+            else { proxy.scrollTo(id, anchor: .center) }
+        }
+    }
+
+    /// Zielordner für Sammel-Verschieben bzw. -Kopieren.
+    @ViewBuilder
+    private func folderTargets(for list: [Track], copy: Bool) -> some View {
+        Button {
+            copy ? model.copyTracks(list, toFolder: "") : model.moveTracks(list, toFolder: "")
+        } label: {
+            Label(tr("Hauptordner", "Main folder"), systemImage: "folder")
+        }
+        ForEach(model.subfolders, id: \.self) { folder in
+            Button {
+                copy ? model.copyTracks(list, toFolder: folder) : model.moveTracks(list, toFolder: folder)
+            } label: {
+                Label(folder, systemImage: "folder")
+            }
+        }
+        Divider()
+        Button {
+            model.newFolderRequest = list
+            model.newFolderCopies = copy
+            model.showNewFolderPrompt = true
+        } label: {
+            Label(tr("Neuer Ordner …", "New folder …"), systemImage: "folder.badge.plus")
         }
     }
 
@@ -227,6 +275,7 @@ struct TrackListView: View {
                 artist: model.artist(for: track),
                 info: model.store.info(track.id),
                 isCurrent: isCurrent,
+                isLastPlayed: !isCurrent && track.id == model.lastPlayedID,
                 isCompatible: model.isCompatibleWithCurrent(track),
                 isDownloaded: track.isDownloaded,
                 heartMode: model.settings.ratingStyle == .heart,
@@ -268,7 +317,8 @@ struct TrackListView: View {
         .listRowInsets(EdgeInsets(top: 2, leading: 22, bottom: 2, trailing: 22))
         .listRowBackground(
             RoundedRectangle(cornerRadius: Theme.radiusField, style: .continuous)
-                .fill(isCurrent ? Theme.surfaceRaised : Color.clear)
+                .fill(isCurrent ? Theme.surfaceRaised
+                      : (track.id == model.lastPlayedID ? Theme.neonPink.opacity(0.10) : Color.clear))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 2)
         )
@@ -321,6 +371,8 @@ struct TrackRow: View {
     let artist: String?
     let info: TrackInfo
     let isCurrent: Bool
+    /// Zuletzt gehörter Track (nach Neustart oder wenn gerade nichts läuft): „hier aufgehört“.
+    var isLastPlayed = false
     let isCompatible: Bool
     let isDownloaded: Bool
     var heartMode = false
@@ -335,6 +387,9 @@ struct TrackRow: View {
             Group {
                 if isCurrent {
                     Image(systemName: "waveform").foregroundStyle(Theme.neonPink)
+                } else if isLastPlayed {
+                    Image(systemName: "bookmark.fill").foregroundStyle(Theme.neonPink)
+                        .accessibilityLabel(tr("Zuletzt gehört", "Last played"))
                 } else if !isDownloaded {
                     Image(systemName: "icloud").foregroundStyle(Theme.textSecondary)
                 } else {

@@ -115,6 +115,7 @@ extension AppModel {
             store.remove(track.id)
             store.restore(moved.id, info)
             if let i = tracks.firstIndex(where: { $0.id == track.id }) { tracks[i] = moved }
+            if lastPlayedID == track.id { lastPlayedID = moved.id }
             if currentID == track.id { currentID = moved.id }
             if playedIDs.remove(track.id) != nil { playedIDs.insert(moved.id) }
             if registerForUndo {
@@ -149,6 +150,32 @@ extension AppModel {
         }
     }
 
+    /// Kopiert Tracks in einen Ordner. Die Originale bleiben, die Kopien bekommen
+    /// Bewertung, Notiz, Kategorien und Korrekturen mit.
+    func copyTracks(_ list: [Track], toFolder rawTarget: String) {
+        guard let root = folder.rootURL else { return }
+        var target = rawTarget
+        while target.hasSuffix("/") { target.removeLast() }
+        let items = list.filter { folderPath(of: $0) != target }.map { (id: $0.id, url: $0.url, info: store.info($0.id)) }
+        guard !items.isEmpty else { return }
+        Task {
+            let results: [(newID: String, info: TrackInfo)?] = await Task.detached(priority: .userInitiated) {
+                items.map { item -> (newID: String, info: TrackInfo)? in
+                    guard let copied = try? ICloudFiles.importFile(item.url, toFolder: target, root: root) else { return nil }
+                    let name = copied.lastPathComponent
+                    return (target.isEmpty ? name : target + "/" + name, item.info)
+                }
+            }.value
+            for result in results.compactMap({ $0 }) { store.restore(result.newID, result.info) }
+            let failed = results.filter { $0 == nil }.count
+            await reload()
+            if failed > 0 {
+                errorMessage = tr("\(failed) von \(items.count) Tracks konnten nicht kopiert werden.",
+                                  "\(failed) of \(items.count) tracks could not be copied.")
+            }
+        }
+    }
+
     func createFolderAndMove(named name: String, tracks list: [Track]) {
         guard let root = folder.rootURL, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         do {
@@ -157,7 +184,10 @@ extension AppModel {
                 subfolders.append(created)
                 subfolders.sort { $0.localizedStandardCompare($1) == .orderedAscending }
             }
-            if !list.isEmpty { moveTracks(list, toFolder: created) }
+            if !list.isEmpty {
+                if newFolderCopies { copyTracks(list, toFolder: created) } else { moveTracks(list, toFolder: created) }
+            }
+            newFolderCopies = false
         } catch {
             errorMessage = tr("Ordner konnte nicht angelegt werden: \(error.localizedDescription)",
                               "The folder could not be created: \(error.localizedDescription)")

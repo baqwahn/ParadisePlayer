@@ -73,6 +73,12 @@ final class AppModel {
     var folderFilter: String?
     /// „Neuer Ordner …“ wurde im Track-Menü gewählt: Eingabefenster für diesen Track zeigen.
     var newFolderRequest: [Track] = []
+    /// „Neuer Ordner …“: Tracks hineinkopieren statt verschieben.
+    var newFolderCopies = false
+    /// Zuletzt gehörter Track, bleibt über einen Neustart erhalten (Markierung „hier aufgehört“).
+    var lastPlayedID: String? = UserDefaults.standard.string(forKey: "lastPlayedID") {
+        didSet { UserDefaults.standard.set(lastPlayedID, forKey: "lastPlayedID") }
+    }
     var showNewFolderPrompt = false
     var sort: TrackSort = .name
 
@@ -274,6 +280,7 @@ final class AppModel {
 
     func select(_ track: Track, autoplay: Bool = true) {
         if let previous = currentID { playedIDs.insert(previous) }
+        lastPlayedID = track.id
         // Lautheitsausgleich schon vor dem Abspielen setzen (falls LUFS bekannt)
         updateNormalization(for: track.id)
         loadTask?.cancel()
