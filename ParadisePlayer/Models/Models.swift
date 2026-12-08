@@ -52,6 +52,9 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
     /// Zeitpunkt der letzten Änderung durch den Nutzer (Bewertung, Notiz, Kategorien, Korrekturen),
     /// entscheidet beim Abgleich zwischen Geräten.
     var userModified: Date?
+    /// Eigene Cue-Punkte (Pads A–H) und ausgeblendete automatische Vorschläge.
+    var hotCues: [HotCue] = []
+    var hiddenAutoCues: [Int] = []
 
     var hasEdits: Bool { titleEdited || artistEdited || bpmEdited || keyEdited }
 
@@ -59,7 +62,7 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case title, artist, bpm, bpmFromTag, camelot, rating, tagsVersion, lufs, truePeak, categories
-        case titleEdited, artistEdited, bpmEdited, keyEdited, quality, qualityVersion, note, spectrum, spectrumVersion, userModified
+        case titleEdited, artistEdited, bpmEdited, keyEdited, quality, qualityVersion, note, spectrum, spectrumVersion, userModified, hotCues, hiddenAutoCues
     }
 
     init(from decoder: Decoder) throws {
@@ -84,6 +87,8 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
         spectrum = try c.decodeIfPresent(SpectrumCheck.self, forKey: .spectrum)
         spectrumVersion = try c.decodeIfPresent(Int.self, forKey: .spectrumVersion) ?? 0
         userModified = try c.decodeIfPresent(Date.self, forKey: .userModified)
+        hotCues = try c.decodeIfPresent([HotCue].self, forKey: .hotCues) ?? []
+        hiddenAutoCues = try c.decodeIfPresent([Int].self, forKey: .hiddenAutoCues) ?? []
     }
 
     /// True Peak über -1 dBTP gilt als kritisch (Gefahr von Übersteuerung nach Codierung).
@@ -242,6 +247,12 @@ nonisolated struct AppSettings: Codable, Sendable {
     var showCuePoints = true
     var showBeatGrid = true
     var showPeakMarks = true
+    /// Cue-Pads A–H im Player und Marker in der Wellenform.
+    var showHotCues = true
+    /// Pads A–D automatisch aus der Abschnittserkennung vorbelegen.
+    var autoHotCues = true
+    /// Gesetzte Cues auf Abschnitt, Takt oder Schlag einrasten.
+    var snapHotCues = true
     /// Lautheitsausgleich beim Abspielen: jeder Track auf die Ziel-Lautheit (Datei bleibt unverändert).
     var normalizeLoudness = false
     /// Lautstärke der App (0…1), am Mac per Regler.
@@ -252,6 +263,10 @@ nonisolated struct AppSettings: Codable, Sendable {
     var preloadBPM = Platform.isMac
     /// Wellenform und LUFS aller Tracks vorab im Hintergrund berechnen (Standard: nur am Mac).
     var preloadAnalysis = Platform.isMac
+    /// Alle Tracks, die nur in iCloud liegen, nach dem Einlesen aufs Gerät laden.
+    var preloadDownloads = false
+    /// Bewertete Tracks nach dem Weiterspringen wieder auslagern (bleiben in iCloud).
+    var evictAfterRating = false
     /// Vorhören: Dauer je Etappe in Sekunden, 0 = Etappe aus
     var previewIntro = 15
     var previewBreak = 15
@@ -260,7 +275,7 @@ nonisolated struct AppSettings: Codable, Sendable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, categoriesModified, showCuePoints, showBeatGrid, showPeakMarks, normalizeLoudness, volume, landscapeLayout, swipeOnTitle, preloadBPM, preloadAnalysis, previewIntro, previewBreak, previewDrop
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, categoriesModified, showCuePoints, showBeatGrid, showPeakMarks, showHotCues, autoHotCues, snapHotCues, normalizeLoudness, volume, landscapeLayout, swipeOnTitle, preloadBPM, preloadAnalysis, preloadDownloads, evictAfterRating, previewIntro, previewBreak, previewDrop
     }
 
     init(from decoder: Decoder) throws {
@@ -280,12 +295,17 @@ nonisolated struct AppSettings: Codable, Sendable {
         showCuePoints = try c.decodeIfPresent(Bool.self, forKey: .showCuePoints) ?? d.showCuePoints
         showBeatGrid = try c.decodeIfPresent(Bool.self, forKey: .showBeatGrid) ?? d.showBeatGrid
         showPeakMarks = try c.decodeIfPresent(Bool.self, forKey: .showPeakMarks) ?? d.showPeakMarks
+        showHotCues = try c.decodeIfPresent(Bool.self, forKey: .showHotCues) ?? d.showHotCues
+        autoHotCues = try c.decodeIfPresent(Bool.self, forKey: .autoHotCues) ?? d.autoHotCues
+        snapHotCues = try c.decodeIfPresent(Bool.self, forKey: .snapHotCues) ?? d.snapHotCues
         normalizeLoudness = try c.decodeIfPresent(Bool.self, forKey: .normalizeLoudness) ?? d.normalizeLoudness
         volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? d.volume
         landscapeLayout = try c.decodeIfPresent(LandscapeLayout.self, forKey: .landscapeLayout) ?? d.landscapeLayout
         swipeOnTitle = try c.decodeIfPresent(Bool.self, forKey: .swipeOnTitle) ?? d.swipeOnTitle
         preloadBPM = try c.decodeIfPresent(Bool.self, forKey: .preloadBPM) ?? d.preloadBPM
         preloadAnalysis = try c.decodeIfPresent(Bool.self, forKey: .preloadAnalysis) ?? d.preloadAnalysis
+        preloadDownloads = try c.decodeIfPresent(Bool.self, forKey: .preloadDownloads) ?? d.preloadDownloads
+        evictAfterRating = try c.decodeIfPresent(Bool.self, forKey: .evictAfterRating) ?? d.evictAfterRating
         previewIntro = try c.decodeIfPresent(Int.self, forKey: .previewIntro) ?? d.previewIntro
         previewBreak = try c.decodeIfPresent(Int.self, forKey: .previewBreak) ?? d.previewBreak
         previewDrop = try c.decodeIfPresent(Int.self, forKey: .previewDrop) ?? d.previewDrop

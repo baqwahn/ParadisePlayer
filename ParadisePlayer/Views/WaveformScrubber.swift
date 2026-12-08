@@ -22,6 +22,8 @@ struct WaveformScrubber: View {
     var showPeaks = true
     /// Automatisch erkannte Abschnitte, als Marker eingezeichnet.
     var cuePoints: [CuePoint] = []
+    /// Cue-Pads A–H als farbige Fähnchen oben in der Wellenform.
+    var hotCues: [HotCueMarker] = []
     /// Hochaufgelöste Wellenform für den Zoom (optional, sonst wird die Übersicht vergrößert).
     var detail: DetailWaveform? = nil
     /// Takt- und Schlagstriche, nur im Zoom sichtbar.
@@ -132,6 +134,9 @@ struct WaveformScrubber: View {
             if !cuePoints.isEmpty, duration > 0 {
                 Canvas { context, size in drawCues(in: &context, size: size, start: 0, end: 1) }
             }
+            if !hotCues.isEmpty, duration > 0 {
+                Canvas { context, size in drawHotCues(in: &context, size: size, start: 0, end: 1) }
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
 
@@ -163,6 +168,9 @@ struct WaveformScrubber: View {
                 }
                 if !cuePoints.isEmpty, duration > 0 {
                     drawCues(in: &context, size: size, start: window.start, end: window.end)
+                }
+                if !hotCues.isEmpty, duration > 0 {
+                    drawHotCues(in: &context, size: size, start: window.start, end: window.end)
                 }
                 drawOverviewStrip(in: &context, size: size, window: window)
             }
@@ -617,6 +625,32 @@ struct WaveformScrubber: View {
             let box = CGRect(x: boxX, y: size.height - h - 8, width: w, height: h)
             context.fill(Path(roundedRect: box, cornerRadius: h / 2), with: .color(color))
             context.draw(text, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
+        }
+    }
+
+    /// Cue-Pads: dünne Linie in Pad-Farbe und Fähnchen mit Buchstabe am oberen Rand.
+    /// Automatische Vorschläge etwas blasser und gestrichelt.
+    private func drawHotCues(in context: inout GraphicsContext, size: CGSize, start: Double, end: Double) {
+        let span = max(0.0001, end - start)
+        for cue in hotCues {
+            let x = CGFloat((cue.time / duration - start) / span) * size.width
+            guard x > -20, x < size.width + 20 else { continue }
+            let opacity = cue.isAuto ? 0.55 : 1
+
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 14))
+            line.addLine(to: CGPoint(x: x, y: size.height))
+            context.stroke(line, with: .color(cue.color.opacity(opacity * 0.9)),
+                           style: StrokeStyle(lineWidth: 1.5, dash: cue.isAuto ? [2, 3] : []))
+
+            let flag = CGRect(x: x, y: 2, width: 14, height: 13)
+            context.fill(Path(roundedRect: flag, cornerRadius: 3), with: .color(cue.color.opacity(opacity)))
+            let text = context.resolve(
+                Text(cue.label)
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundStyle(Color.black.opacity(0.8))
+            )
+            context.draw(text, at: CGPoint(x: flag.midX, y: flag.midY), anchor: .center)
         }
     }
 

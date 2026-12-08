@@ -235,10 +235,12 @@ struct ContentView: View {
             .task {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(60))
+                    model.savePosition()
                     await model.syncNow()
                 }
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .background { model.savePosition() }
                 if phase != .inactive { Task { await model.syncNow() } }
             }
             .onChange(of: model.engine.isPlaying) { _, playing in

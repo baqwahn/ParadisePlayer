@@ -21,6 +21,9 @@ nonisolated struct SyncedTrack: Codable, Sendable, Equatable {
     var artistEdited: Bool
     var bpmEdited: Bool
     var keyEdited: Bool
+    /// Optional, damit ältere Abgleich-Dateien weiter lesbar sind.
+    var hotCues: [HotCue]?
+    var hiddenAutoCues: [Int]?
 
     init(_ info: TrackInfo, modified: Date) {
         self.modified = modified
@@ -36,6 +39,8 @@ nonisolated struct SyncedTrack: Codable, Sendable, Equatable {
         artist = info.artistEdited ? info.artist : nil
         bpm = info.bpmEdited ? info.bpm : nil
         camelot = info.keyEdited ? info.camelot : nil
+        hotCues = info.hotCues.isEmpty ? nil : info.hotCues
+        hiddenAutoCues = info.hiddenAutoCues.isEmpty ? nil : info.hiddenAutoCues
     }
 
     /// Gleiche Nutzerdaten (Zeitstempel egal)?
@@ -59,6 +64,8 @@ nonisolated struct SyncedTrack: Codable, Sendable, Equatable {
         else if info.bpmEdited { info.bpmEdited = false; info.bpm = nil; info.tagsVersion = 0 }
         if keyEdited { info.camelot = camelot; info.keyEdited = true }
         else if info.keyEdited { info.keyEdited = false; info.tagsVersion = 0 }
+        info.hotCues = hotCues ?? []
+        info.hiddenAutoCues = hiddenAutoCues ?? []
         info.userModified = modified
     }
 }
@@ -66,7 +73,7 @@ nonisolated struct SyncedTrack: Codable, Sendable, Equatable {
 extension TrackInfo {
     /// Hat der Nutzer irgendetwas gesetzt? Sonst muss der Track nicht abgeglichen werden.
     nonisolated var hasUserData: Bool {
-        rating > 0 || note != nil || !categories.isEmpty || hasEdits
+        rating > 0 || note != nil || !categories.isEmpty || hasEdits || !hotCues.isEmpty || !hiddenAutoCues.isEmpty
     }
 }
 

@@ -54,6 +54,7 @@ struct PlayerView: View {
                 palette: model.settings.waveformPalette,
                 showPeaks: model.settings.showPeakMarks,
                 cuePoints: model.settings.showCuePoints ? model.cuePoints : [],
+                hotCues: model.settings.showHotCues ? model.hotCueMarkers : [],
                 detail: model.detailWaveform,
                 beatGrid: model.settings.showBeatGrid ? model.beatGrid : nil,
                 height: isCompact ? 165 : 180,
@@ -61,6 +62,9 @@ struct PlayerView: View {
             )
 
             timeRow
+            if model.settings.showHotCues && model.currentTrack != nil {
+                hotCueRow
+            }
             transport
             pitchRow
             actionRow
@@ -97,6 +101,55 @@ struct PlayerView: View {
         case .ready: model.waveform == nil
         case .failed, .idle: false
         }
+    }
+
+    // MARK: Cue-Pads
+
+    /// 8 Pads A–H: Tippen auf leeres Pad setzt einen Cue (eingerastet), auf belegtes springt dorthin.
+    /// Lange drücken (bzw. Rechtsklick) löscht. Blasse, gestrichelte Pads sind automatische Vorschläge.
+    private var hotCueRow: some View {
+        HStack(spacing: 6) {
+            ForEach(model.hotCuePads) { pad in
+                hotCuePad(pad)
+            }
+        }
+    }
+
+    private func hotCuePad(_ pad: HotCuePad) -> some View {
+        let color = HotCueStyle.colors[pad.slot]
+        let filled = pad.time != nil
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return Text(HotCueStyle.letters[pad.slot])
+            .font(.caption.weight(.heavy))
+            .foregroundStyle(filled ? (pad.isAuto ? color : Color.black.opacity(0.8)) : Theme.textSecondary)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(shape.fill(filled ? (pad.isAuto ? color.opacity(0.15) : color) : Theme.surfaceRaised))
+            .overlay(
+                shape.strokeBorder(filled ? color.opacity(pad.isAuto ? 0.8 : 0) : Theme.border,
+                                   style: StrokeStyle(lineWidth: 1, dash: pad.isAuto && filled ? [3, 2] : []))
+            )
+            .contentShape(shape)
+            .onTapGesture { model.tapHotCue(pad.slot) }
+            .onLongPressGesture(minimumDuration: 0.5) {
+                Haptics.impact()
+                model.deleteHotCue(pad.slot)
+            }
+            .contextMenu {
+                Button {
+                    model.setHotCue(pad.slot, at: model.engine.currentTime)
+                } label: {
+                    Label(tr("Hier setzen", "Set here"), systemImage: "mappin")
+                }
+                if filled {
+                    Button(role: .destructive) { model.deleteHotCue(pad.slot) } label: {
+                        Label(tr("Löschen", "Delete"), systemImage: "trash")
+                    }
+                }
+            }
+            .accessibilityLabel(tr("Cue \(HotCueStyle.letters[pad.slot])", "Cue \(HotCueStyle.letters[pad.slot])"))
+            .accessibilityValue(filled ? (pad.isAuto ? tr("Vorschlag", "Suggestion") : tr("gesetzt", "set")) : tr("leer", "empty"))
+            .accessibilityHint(filled ? tr("Springt zum Cue. Lange drücken löscht.", "Jumps to the cue. Long-press to delete.")
+                                      : tr("Setzt hier einen Cue.", "Sets a cue here."))
     }
 
     // MARK: Lautstärke (Mac)
@@ -587,7 +640,7 @@ struct PlayerView: View {
                         Image(systemName: star <= rating ? "star.fill" : "star")
                             .font(.system(size: 23))
                             .foregroundStyle(star <= rating ? Theme.star : Theme.textSecondary)
-                            .frame(width: 36, height: 44)
+                            .frame(width: isCompact ? 34 : 36, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -604,7 +657,7 @@ struct PlayerView: View {
             }
 
             // Rückgängig, EQ, Papierkorb: am Mac/iPad mit etwas Luft, auf dem iPhone eng (Platz für die Sterne)
-            HStack(spacing: isCompact ? 2 : 12) {
+            HStack(spacing: isCompact ? 6 : 12) {
                 Button { model.undo() } label: {
                     Image(systemName: "arrow.uturn.backward")
                         .foregroundStyle(model.canUndo ? Theme.text : Theme.textSecondary.opacity(0.5))

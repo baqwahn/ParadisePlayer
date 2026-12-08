@@ -79,6 +79,15 @@ final class AppModel {
     var lastPlayedID: String? = UserDefaults.standard.string(forKey: "lastPlayedID") {
         didSet { UserDefaults.standard.set(lastPlayedID, forKey: "lastPlayedID") }
     }
+    /// Abspielposition des zuletzt gehörten Tracks (Sekunden), für das Fortsetzen nach dem Neustart.
+    @ObservationIgnored var lastPlayedTime: Double = UserDefaults.standard.double(forKey: "lastPlayedTime") {
+        didSet { UserDefaults.standard.set(lastPlayedTime, forKey: "lastPlayedTime") }
+    }
+    @ObservationIgnored private var didRestoreSession = false
+    /// iCloud-Downloads: Tracks, deren Download angestoßen wurde, und Gesamtzahl für die Anzeige
+    var downloadIDs: Set<String> = []
+    var downloadTotal = 0
+    @ObservationIgnored var downloadWatchTask: Task<Void, Never>?
     var showNewFolderPrompt = false
     var sort: TrackSort = .name
 
@@ -114,6 +123,7 @@ final class AppModel {
         }
         engine.onPlaybackChange = { [weak self] in
             self?.updateNowPlaying()
+            self?.savePosition()
         }
         setupRemoteCommands()
     }
@@ -257,6 +267,21 @@ final class AppModel {
 
     func reloadIfNeeded() async {
         if tracks.isEmpty { await reload() }
+        restoreLastSession()
+    }
+
+    /// Merkt sich die aktuelle Abspielposition (bei Play/Pause/Springen, beim Verlassen der App, jede Minute).
+    func savePosition() {
+        guard currentID != nil, engine.duration > 0 else { return }
+        lastPlayedTime = engine.currentTime
+    }
+
+    /// Nach dem Start: zuletzt gehörten Track pausiert an der alten Stelle in den Player laden.
+    private func restoreLastSession() {
+        guard !didRestoreSession, currentID == nil, let id = lastPlayedID,
+              let track = tracks.first(where: { $0.id == id }) else { return }
+        didRestoreSession = true
+        select(track, autoplay: false, resumeAt: lastPlayedTime)
     }
 
     func reload() async {
@@ -269,6 +294,7 @@ final class AppModel {
             }.value
             readMissingQuality()
             startPreload()
+            if settings.preloadDownloads { downloadTracks(tracks) }
             await refreshSubfolders()
             await syncNow()
         } catch {
@@ -278,8 +304,10 @@ final class AppModel {
 
     // MARK: Wiedergabe
 
-    func select(_ track: Track, autoplay: Bool = true) {
+    func select(_ track: Track, autoplay: Bool = true, resumeAt: TimeInterval? = nil) {
         if let previous = currentID { playedIDs.insert(previous) }
+        // „Nach dem Bewerten auslagern“: vorigen Track freigeben, wenn er bewertet wurde
+        if currentTrack?.id != track.id { evictIfRated(currentTrack) }
         lastPlayedID = track.id
         // Lautheitsausgleich schon vor dem Abspielen setzen (falls LUFS bekannt)
         updateNormalization(for: track.id)
@@ -312,7 +340,7 @@ final class AppModel {
                 }.value) ?? url
                 try Task.checkCancellation()
                 try engine.load(url: playURL)
-                engine.seek(to: startTime(duration: engine.duration))
+                engine.seek(to: resumeAt.map { min($0, max(0, engine.duration - 1)) } ?? startTime(duration: engine.duration))
                 if autoplay { engine.play() }
                 loadState = .ready
                 if previewMode { startPreview(for: id) }

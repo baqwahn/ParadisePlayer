@@ -80,51 +80,35 @@ struct TrackListView: View {
                     .accessibilityLabel(tr("Nach Kategorie filtern", "Filter by category"))
                 }
 
-                // Ordner: Filter für die Liste und „Alle angezeigten verschieben nach …“
-                if model.folder.rootURL != nil {
-                    Menu {
-                        if !model.subfolders.isEmpty {
-                            Picker(tr("Anzeigen", "Show"), selection: $model.folderFilter) {
-                                Text(tr("Alle Ordner", "All folders")).tag(String?.none)
-                                Text(tr("Nur Hauptordner", "Main folder only")).tag(String?.some(""))
-                                ForEach(model.subfolders, id: \.self) { folder in
-                                    Text(folder).tag(String?.some(folder))
-                                }
-                            }
-                        }
-
-                        let shown = model.visibleTracks
-                        Section(tr("Alle \(shown.count) angezeigten Tracks", "All \(shown.count) shown tracks")) {
-                            Menu {
-                                folderTargets(for: shown, copy: false)
-                            } label: {
-                                Label(tr("Verschieben nach", "Move to"), systemImage: "arrow.right.doc.on.clipboard")
-                            }
-                            Menu {
-                                folderTargets(for: shown, copy: true)
-                            } label: {
-                                Label(tr("Kopieren nach", "Copy to"), systemImage: "doc.on.doc")
-                            }
-                        }
-                        .disabled(shown.isEmpty)
-                    } label: {
-                        let active = model.folderFilter != nil
-                        Image(systemName: active ? "folder.fill" : "folder")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(active ? Theme.background : Theme.text)
-                            .frame(width: 36, height: 36)
-                            .background(Circle().fill(active ? Theme.neonPink : Theme.surfaceRaised))
-                            .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .accessibilityLabel(tr("Ordner", "Folders"))
-                }
+                // Ordner: Filter und „Alle angezeigten verschieben/kopieren nach …“ (eigene Ansicht, siehe unten)
+                if model.folder.rootURL != nil { FolderMenuButton() }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
+
+            // Fortschritt der iCloud-Downloads
+            if model.downloadTotal > 0, !model.downloadIDs.isEmpty {
+                let done = model.downloadTotal - model.downloadIDs.count
+                HStack(spacing: 8) {
+                    Image(systemName: "icloud.and.arrow.down")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                    ProgressView(value: Double(done), total: Double(model.downloadTotal))
+                        .tint(Theme.cyan)
+                    Text("iCloud \(done)/\(model.downloadTotal)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize()
+                    Button { model.stopDownloads() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("Downloads nicht weiter verfolgen", "Stop tracking downloads"))
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
 
             // Fortschritt beim Vorladen (Tags, BPM)
             if let progress = model.preloadProgress, progress.total > 0 {
@@ -198,31 +182,6 @@ struct TrackListView: View {
             try? await Task.sleep(for: .milliseconds(60))
             if animated { withAnimation { proxy.scrollTo(id, anchor: .center) } }
             else { proxy.scrollTo(id, anchor: .center) }
-        }
-    }
-
-    /// Zielordner für Sammel-Verschieben bzw. -Kopieren.
-    @ViewBuilder
-    private func folderTargets(for list: [Track], copy: Bool) -> some View {
-        Button {
-            copy ? model.copyTracks(list, toFolder: "") : model.moveTracks(list, toFolder: "")
-        } label: {
-            Label(tr("Hauptordner", "Main folder"), systemImage: "folder")
-        }
-        ForEach(model.subfolders, id: \.self) { folder in
-            Button {
-                copy ? model.copyTracks(list, toFolder: folder) : model.moveTracks(list, toFolder: folder)
-            } label: {
-                Label(folder, systemImage: "folder")
-            }
-        }
-        Divider()
-        Button {
-            model.newFolderRequest = list
-            model.newFolderCopies = copy
-            model.showNewFolderPrompt = true
-        } label: {
-            Label(tr("Neuer Ordner …", "New folder …"), systemImage: "folder.badge.plus")
         }
     }
 
@@ -304,8 +263,10 @@ struct TrackListView: View {
                 .animation(.easeOut(duration: 0.12), value: hovered)
             }
         }
+        // Nur beim Hineinfahren umschalten: Verlässt die Maus die Zeile, weil sie ins geöffnete Menü wandert,
+        // bleibt der „…“-Knopf stehen (sonst verschwindet sein Menü-Anker und die Anzeige flackert)
         .onHover { inside in
-            if inside { hoveredID = track.id } else if hoveredID == track.id { hoveredID = nil }
+            if inside, hoveredID != track.id { hoveredID = track.id }
         }
         .contextMenu {
             TrackMenuItems(track: track) { editingTrack = track }
@@ -502,5 +463,93 @@ struct TrackRow: View {
             .frame(width: 40)
         }
         .fixedSize()
+    }
+}
+
+/// Ordner-Menü über der Liste: Filter nach Ordner und Sammel-Aktionen für alle angezeigten Tracks.
+///
+/// Eigene Ansicht, die nur von den Ordnern und dem Ordner-Filter abhängt. So wird das Menü nicht
+/// bei jedem Fortschritt der Hintergrund-Analyse neu aufgebaut (sonst klappen Untermenüs zu).
+/// Welche Tracks betroffen sind, wird erst beim Klick ermittelt.
+struct FolderMenuButton: View {
+    @Environment(AppModel.self) private var model
+    /// Offenes Auswahlfenster: nil = keins, true = kopieren, false = verschieben
+    @State private var bulkCopy: Bool?
+
+    var body: some View {
+        Menu {
+            if !model.subfolders.isEmpty {
+                Picker(tr("Anzeigen", "Show"), selection: Binding(
+                    get: { model.folderFilter },
+                    set: { model.folderFilter = $0 }
+                )) {
+                    Text(tr("Alle Ordner", "All folders")).tag(String?.none)
+                    Text(tr("Nur Hauptordner", "Main folder only")).tag(String?.some(""))
+                    ForEach(model.subfolders, id: \.self) { folder in
+                        Text(folder).tag(String?.some(folder))
+                    }
+                }
+            }
+
+            // Ohne Untermenüs: Die würden bei jeder Aktualisierung der Liste wieder zuklappen.
+            Section(tr("Alle angezeigten Tracks", "All shown tracks")) {
+                Button { bulkCopy = false } label: {
+                    Label(tr("Verschieben nach …", "Move to …"), systemImage: "arrow.right.doc.on.clipboard")
+                }
+                Button { bulkCopy = true } label: {
+                    Label(tr("Kopieren nach …", "Copy to …"), systemImage: "doc.on.doc")
+                }
+                Button { model.downloadTracks(model.visibleTracks) } label: {
+                    Label(tr("Aus iCloud laden", "Download from iCloud"), systemImage: "icloud.and.arrow.down")
+                }
+                Button { model.evictTracks(model.visibleTracks) } label: {
+                    Label(tr("Downloads entfernen", "Remove downloads"), systemImage: "icloud.and.arrow.up")
+                }
+            }
+        } label: {
+            let active = model.folderFilter != nil
+            Image(systemName: active ? "folder.fill" : "folder")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(active ? Theme.background : Theme.text)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(active ? Theme.neonPink : Theme.surfaceRaised))
+                .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel(tr("Ordner", "Folders"))
+        // Auswahlfenster mit den Zielordnern (bleibt stehen, auch wenn die Liste dahinter neu zeichnet)
+        .confirmationDialog(
+            bulkCopy == true
+                ? tr("Alle angezeigten Tracks kopieren nach", "Copy all shown tracks to")
+                : tr("Alle angezeigten Tracks verschieben nach", "Move all shown tracks to"),
+            isPresented: Binding(get: { bulkCopy != nil }, set: { if !$0 { bulkCopy = nil } }),
+            titleVisibility: .visible
+        ) {
+            let copy = bulkCopy ?? false
+            Button(tr("Hauptordner", "Main folder")) { run(copy: copy, to: "") }
+            ForEach(model.subfolders, id: \.self) { folder in
+                Button(folder) { run(copy: copy, to: folder) }
+            }
+            Button(tr("Neuer Ordner …", "New folder …")) {
+                model.newFolderRequest = model.visibleTracks
+                model.newFolderCopies = copy
+                model.showNewFolderPrompt = true
+            }
+            Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(bulkCopy == true
+                 ? tr("Die Originale bleiben, wo sie sind.", "The originals stay where they are.")
+                 : tr("Lässt sich rückgängig machen.", "Can be undone."))
+        }
+    }
+
+    /// Ermittelt die angezeigten Tracks erst jetzt, beim Klick.
+    private func run(copy: Bool, to folder: String) {
+        let shown = model.visibleTracks
+        guard !shown.isEmpty else { return }
+        if copy { model.copyTracks(shown, toFolder: folder) } else { model.moveTracks(shown, toFolder: folder) }
     }
 }

@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var trashMessage: String?
     @State private var confirmExport = false
     @State private var confirmCategoryExport = false
+    @State private var confirmEvictAll = false
     @State private var exportMessage: String?
 
     var body: some View {
@@ -102,6 +103,14 @@ struct SettingsView: View {
                     #endif
                     Toggle(tr("Peak-Anzeige am Rand", "Peak marks at the edge"), isOn: $model.settings.showPeakMarks)
                         .tint(Theme.toggleTint)
+                    Toggle(tr("Cue-Pads A–H", "Cue pads A–H"), isOn: $model.settings.showHotCues)
+                        .tint(Theme.toggleTint)
+                    if model.settings.showHotCues {
+                        Toggle(tr("Cues automatisch vorbelegen", "Pre-fill cues automatically"), isOn: $model.settings.autoHotCues)
+                            .tint(Theme.toggleTint)
+                        Toggle(tr("Cues einrasten", "Snap cues"), isOn: $model.settings.snapHotCues)
+                            .tint(Theme.toggleTint)
+                    }
                     Toggle(tr("Abschnitte anzeigen", "Show sections"), isOn: $model.settings.showCuePoints)
                         .tint(Theme.toggleTint)
                     Toggle(tr("Beatraster im Zoom", "Beat grid when zoomed"), isOn: $model.settings.showBeatGrid)
@@ -109,7 +118,7 @@ struct SettingsView: View {
                 } header: {
                     Text(tr("Wellenform", "Waveform"))
                 } footer: {
-                    Text(tr("Bass, Mitten und Höhen in eigenen Farben. Die vierte Farbe ist die LUFS-Linie. Abschnitte markieren automatisch BEAT, BREAK, DROP und OUTRO. Lange auf die Sprungtasten drücken springt zum nächsten Abschnitt, auch wenn die Marker ausgeblendet sind.", "Bass, mids and highs in their own colors. The fourth color is the LUFS line. Sections mark BEAT, BREAK, DROP and OUTRO automatically. Long-press the jump buttons to jump to the next section, even when the markers are hidden."))
+                    Text(tr("Bass, Mitten und Höhen in eigenen Farben. Die vierte Farbe ist die LUFS-Linie. Abschnitte markieren automatisch BEAT, BREAK, DROP und OUTRO. Lange auf die Sprungtasten drücken springt zum nächsten Abschnitt, auch wenn die Marker ausgeblendet sind. Cue-Pads: leeres Pad antippen setzt einen Cue an der aktuellen Stelle (eingerastet auf Abschnitt, Takt oder im starken Zoom auf den Schlag), belegtes Pad springt dorthin, lange drücken löscht. Automatisch vorbelegt: A erster Beat, B Break, C Drop, D Outro.", "Bass, mids and highs in their own colors. The fourth color is the LUFS line. Sections mark BEAT, BREAK, DROP and OUTRO automatically. Long-press the jump buttons to jump to the next section, even when the markers are hidden. Cue pads: tap an empty pad to set a cue at the current position (snapped to a section, bar or, when zoomed in, a beat), tap a set pad to jump there, long-press to delete. Pre-filled automatically: A first beat, B break, C drop, D outro."))
                 }
 
                 Section {
@@ -128,6 +137,29 @@ struct SettingsView: View {
                     Text(tr("Lautheit", "Loudness"))
                 } footer: {
                     Text(tr("Gemessen nach ITU-R BS.1770. Die App zeigt an, um wie viel ein Track auf das Ziel angehoben oder abgesenkt werden müsste. True Peak über −1 dBTP wird rot markiert, Übersteuerungen erscheinen in der Wellenform als rote Striche.", "Measured according to ITU-R BS.1770. The app shows how much a track would need to be raised or lowered to reach the target. True peak above −1 dBTP is marked red, clipping shows up as red lines in the waveform."))
+                }
+
+                Section {
+                    Toggle(tr("Tracks aus iCloud vorab laden", "Download tracks from iCloud in advance"), isOn: $model.settings.preloadDownloads)
+                        .tint(Theme.toggleTint)
+                        .onChange(of: model.settings.preloadDownloads) { _, on in
+                            if on { model.downloadTracks(model.tracks) }
+                        }
+                    Toggle(tr("Bewertete Tracks danach auslagern", "Remove rated tracks from device afterwards"), isOn: $model.settings.evictAfterRating)
+                        .tint(Theme.toggleTint)
+                    LabeledContent(tr("Nur in iCloud", "Only in iCloud"),
+                                   value: tr("\(model.cloudOnlyCount) Tracks", "\(model.cloudOnlyCount) tracks"))
+                    LabeledContent(tr("Auf diesem Gerät", "On this device"),
+                                   value: tr("\(model.tracks.count - model.cloudOnlyCount) Tracks", "\(model.tracks.count - model.cloudOnlyCount) tracks"))
+                    Button(tr("Alle Tracks auslagern", "Remove all tracks from this device")) {
+                        confirmEvictAll = true
+                    }
+                    .disabled(model.tracks.count == model.cloudOnlyCount)
+                } header: {
+                    Text("iCloud")
+                } footer: {
+                    Text(tr("Vorab laden holt alle Tracks, die nur in iCloud liegen, aufs Gerät, damit sie sofort spielen und vorab analysiert werden können. Ob über Mobilfunk geladen wird, legt die iCloud-Drive-Einstellung des Systems fest. Auslagern gibt den Speicher auf dem Gerät wieder frei, sobald du nach einer Bewertung weiterspringst; die Datei bleibt in iCloud und wird bei Bedarf neu geladen. Einzelne Ordner, Herz-Tracks oder Suchergebnisse lassen sich über das Ordner-Menü über der Liste laden oder auslagern.",
+                            "Downloading in advance brings all tracks that are only in iCloud onto this device, so they play instantly and can be analyzed in advance. Whether cellular data is used depends on the system's iCloud Drive setting. Removing frees up space on this device as soon as you move on after rating a track; the file stays in iCloud and is downloaded again when needed. Single folders, heart tracks or search results can be downloaded or removed via the folder menu above the list."))
                 }
 
                 Section {
@@ -257,6 +289,17 @@ struct SettingsView: View {
                 Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
             } message: {
                 Text(tr("Jede Kategorie bekommt einen eigenen Ordner in „_Auswahl“. Tracks mit mehreren Kategorien landen in jedem dieser Ordner.", "Each category gets its own folder in “_Selection”. Tracks with several categories end up in each of these folders."))
+            }
+            .confirmationDialog(tr("Alle Tracks von diesem Gerät auslagern?", "Remove all tracks from this device?"),
+                                isPresented: $confirmEvictAll, titleVisibility: .visible) {
+                Button(tr("Alle auslagern", "Remove all")) {
+                    model.settings.preloadDownloads = false
+                    model.evictTracks(model.tracks)
+                }
+                Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
+            } message: {
+                Text(tr("Die Dateien bleiben in iCloud und auf deinen anderen Geräten. Hier werden sie bei Bedarf neu geladen. „Vorab laden“ wird dafür ausgeschaltet.",
+                        "The files stay in iCloud and on your other devices and are downloaded again here when needed. “Download in advance” is turned off for this."))
             }
             .confirmationDialog(tr("Alle Dateien im Papierkorb endgültig löschen?", "Permanently delete all files in the trash?"), isPresented: $confirmEmptyTrash, titleVisibility: .visible) {
                 Button(tr("Endgültig löschen", "Delete permanently"), role: .destructive) {
