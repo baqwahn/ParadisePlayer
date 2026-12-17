@@ -63,6 +63,7 @@ final class AppModel {
     var undoStack: [UndoAction] = []
     var undoToast: String?
     @ObservationIgnored var undoToastTask: Task<Void, Never>?
+    @ObservationIgnored var advanceAfterRatingTask: Task<Void, Never>?
     var loadState: LoadState = .idle
     var isScanning = false
     var errorMessage: String?
@@ -506,15 +507,29 @@ final class AppModel {
     // MARK: Bewerten und Aussortieren
 
     /// Bewertet den aktuellen Track. Erneutes Tippen auf denselben Stern entfernt die Bewertung.
-    /// Der Track läuft danach weiter, es wird nicht automatisch gewechselt.
+    /// Mit „Nach dem Bewerten weiter“ springt die App danach zum nächsten Track.
     func rate(_ stars: Int) {
         guard let current = currentTrack else { return }
         let newValue = store.info(current.id).rating == stars ? 0 : stars
         store.update(current.id) { $0.rating = newValue }
+        advanceAfterRating(current, rating: newValue)
     }
 
     func setRating(_ stars: Int, for track: Track) {
         store.update(track.id) { $0.rating = stars }
+        advanceAfterRating(track, rating: stars)
+    }
+
+    /// Springt kurz nach dem Bewerten des laufenden Tracks weiter (wenn eingeschaltet).
+    /// Die kleine Pause lässt die Bewertung sichtbar werden; Entfernen der Bewertung springt nicht.
+    func advanceAfterRating(_ track: Track, rating: Int) {
+        advanceAfterRatingTask?.cancel()
+        guard settings.nextAfterRating, rating > 0, track.id == currentID else { return }
+        advanceAfterRatingTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, let self, self.currentID == track.id else { return }
+            self.next()
+        }
     }
 
     /// Herz-Modus: Herz an (= 5) oder aus (= 0). Kein "Nein", der Track bleibt in der Liste.
@@ -525,6 +540,7 @@ final class AppModel {
     func toggleHeart(for track: Track) {
         let hearted = store.info(track.id).isHearted
         store.update(track.id) { $0.rating = hearted ? 0 : 5 }
+        advanceAfterRating(track, rating: hearted ? 0 : 5)
     }
 
     func trashCurrent() {

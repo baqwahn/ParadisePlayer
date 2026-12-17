@@ -104,6 +104,9 @@ struct ContentView: View {
                     .deferBottomSystemGestures()
                 }
             }
+            // Die Bildschirmtastatur (z. B. für die Suche) verändert das Layout nicht. Sonst hält die App
+            // das iPad hochkant bei offener Tastatur für Querformat, baut alles um und schließt die Suche wieder.
+            .ignoresSafeArea(.keyboard)
             // Dateien oder Ordner aus dem Finder ins Fenster ziehen
             .dropDestination(for: URL.self) { urls, _ in
                 model.handleDrop(urls)

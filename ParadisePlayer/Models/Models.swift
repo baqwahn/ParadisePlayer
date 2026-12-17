@@ -267,6 +267,8 @@ nonisolated struct AppSettings: Codable, Sendable {
     var preloadDownloads = false
     /// Bewertete Tracks nach dem Weiterspringen wieder auslagern (bleiben in iCloud).
     var evictAfterRating = false
+    /// Nach dem Bewerten des laufenden Tracks automatisch zum nächsten springen.
+    var nextAfterRating = false
     /// Vorhören: Dauer je Etappe in Sekunden, 0 = Etappe aus
     var previewIntro = 15
     var previewBreak = 15
@@ -275,7 +277,7 @@ nonisolated struct AppSettings: Codable, Sendable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, categoriesModified, showCuePoints, showBeatGrid, showPeakMarks, showHotCues, autoHotCues, snapHotCues, normalizeLoudness, volume, landscapeLayout, swipeOnTitle, preloadBPM, preloadAnalysis, preloadDownloads, evictAfterRating, previewIntro, previewBreak, previewDrop
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, categoriesModified, showCuePoints, showBeatGrid, showPeakMarks, showHotCues, autoHotCues, snapHotCues, normalizeLoudness, volume, landscapeLayout, swipeOnTitle, preloadBPM, preloadAnalysis, preloadDownloads, evictAfterRating, nextAfterRating, previewIntro, previewBreak, previewDrop
     }
 
     init(from decoder: Decoder) throws {
@@ -306,6 +308,7 @@ nonisolated struct AppSettings: Codable, Sendable {
         preloadAnalysis = try c.decodeIfPresent(Bool.self, forKey: .preloadAnalysis) ?? d.preloadAnalysis
         preloadDownloads = try c.decodeIfPresent(Bool.self, forKey: .preloadDownloads) ?? d.preloadDownloads
         evictAfterRating = try c.decodeIfPresent(Bool.self, forKey: .evictAfterRating) ?? d.evictAfterRating
+        nextAfterRating = try c.decodeIfPresent(Bool.self, forKey: .nextAfterRating) ?? d.nextAfterRating
         previewIntro = try c.decodeIfPresent(Int.self, forKey: .previewIntro) ?? d.previewIntro
         previewBreak = try c.decodeIfPresent(Int.self, forKey: .previewBreak) ?? d.previewBreak
         previewDrop = try c.decodeIfPresent(Int.self, forKey: .previewDrop) ?? d.previewDrop

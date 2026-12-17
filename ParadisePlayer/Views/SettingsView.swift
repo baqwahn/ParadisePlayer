@@ -29,13 +29,15 @@ struct SettingsView: View {
                     }
                     Toggle(tr("Am Trackende weiter", "Continue at end of track"), isOn: $model.settings.autoPlayNext)
                         .tint(Theme.toggleTint)
+                    Toggle(tr("Nach dem Bewerten weiter", "Continue after rating"), isOn: $model.settings.nextAfterRating)
+                        .tint(Theme.toggleTint)
                     Toggle(tr("Wischen auf dem Titel", "Swipe on title"), isOn: $model.settings.swipeOnTitle)
                         .tint(Theme.toggleTint)
                 } header: {
                     Text(tr("Wiedergabe", "Playback"))
                 } footer: {
-                    Text(tr("Ohne BPM-Wert springt die App 10 Sekunden statt der eingestellten Beats. Wischen auf dem Titel: nach rechts behalten (Herz bzw. 5 Sterne) und weiter, nach links in den Papierkorb. Beides lässt sich rückgängig machen.",
-                            "Without a BPM value the app jumps 10 seconds instead of the selected beats. Swipe on the title: right to keep (heart or 5 stars) and move on, left to trash. Both can be undone."))
+                    Text(tr("Ohne BPM-Wert springt die App 10 Sekunden statt der eingestellten Beats. Wischen auf dem Titel: nach rechts behalten (Herz bzw. 5 Sterne) und weiter, nach links in den Papierkorb. Beides lässt sich rückgängig machen. Nach dem Bewerten weiter: Sterne oder Herz für den laufenden Track springen zum nächsten Track.",
+                            "Without a BPM value the app jumps 10 seconds instead of the selected beats. Swipe on the title: right to keep (heart or 5 stars) and move on, left to trash. Both can be undone. Continue after rating: stars or a heart for the current track move on to the next track."))
                 }
 
                 Section {
