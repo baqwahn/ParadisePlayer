@@ -109,6 +109,34 @@ nonisolated struct TrackInfo: Codable, Sendable, Equatable {
     var isHearted: Bool { rating >= 4 }
 }
 
+/// Farbschema des ganzen Players (Hintergrund, Flächen, Knöpfe, Akzent).
+nonisolated enum PlayerTheme: String, Codable, CaseIterable, Identifiable, Sendable {
+    case paradise, oled, midnight, studio, violet, redAnthracite
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .paradise: "ParadiseHunter"
+        case .oled: tr("OLED Schwarz", "OLED Black")
+        case .midnight: "Midnight"
+        case .studio: "Studio"
+        case .violet: tr("Violett", "Violet")
+        case .redAnthracite: tr("Rot & Anthrazit", "Red & Anthracite")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .paradise: tr("Fast Schwarz, Creme, Neon-Pink", "Near black, cream, neon pink")
+        case .oled: tr("Reines Schwarz, Play-Knopf dunkelgrau", "Pure black, dark grey play button")
+        case .midnight: tr("Dunkles Blaugrau, Cyan", "Dark blue-grey, cyan")
+        case .studio: tr("Dunkelbraun, Knöpfe in Orange", "Dark brown, orange buttons")
+        case .violet: tr("Aubergine, Violett", "Aubergine, violet")
+        case .redAnthracite: tr("Bordeaux, Knöpfe in Anthrazit", "Bordeaux, anthracite buttons")
+        }
+    }
+}
+
 /// Farbschema der Wellenform: Bass, Mitten, Höhen und LUFS-Linie (als Hex-Werte).
 nonisolated enum WaveformPalette: String, Codable, CaseIterable, Identifiable, Sendable {
     case sunset, classic, neonNight, ocean, mono, aurora, deepSea, triad, zest, noir
@@ -240,6 +268,7 @@ nonisolated struct AppSettings: Codable, Sendable {
     /// LUFS-Verlauf und Peak-Markierungen in der Wellenform anzeigen.
     var showLoudnessCurve = true
     var waveformPalette: WaveformPalette = .sunset
+    var playerTheme: PlayerTheme = .paradise
     var categories: [TrackCategory] = []
     /// Zuletzt geändert (für den Abgleich zwischen Geräten).
     var categoriesModified: Date?
@@ -277,7 +306,7 @@ nonisolated struct AppSettings: Codable, Sendable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, categories, categoriesModified, showCuePoints, showBeatGrid, showPeakMarks, showHotCues, autoHotCues, snapHotCues, normalizeLoudness, volume, landscapeLayout, swipeOnTitle, preloadBPM, preloadAnalysis, preloadDownloads, evictAfterRating, nextAfterRating, previewIntro, previewBreak, previewDrop
+        case minBPM, jumpBeats, pitchRange, startMode, autoPlayNext, ratingStyle, loudnessTarget, showLoudnessCurve, waveformPalette, playerTheme, categories, categoriesModified, showCuePoints, showBeatGrid, showPeakMarks, showHotCues, autoHotCues, snapHotCues, normalizeLoudness, volume, landscapeLayout, swipeOnTitle, preloadBPM, preloadAnalysis, preloadDownloads, evictAfterRating, nextAfterRating, previewIntro, previewBreak, previewDrop
     }
 
     init(from decoder: Decoder) throws {
@@ -292,6 +321,7 @@ nonisolated struct AppSettings: Codable, Sendable {
         loudnessTarget = try c.decodeIfPresent(Double.self, forKey: .loudnessTarget) ?? d.loudnessTarget
         showLoudnessCurve = try c.decodeIfPresent(Bool.self, forKey: .showLoudnessCurve) ?? d.showLoudnessCurve
         waveformPalette = try c.decodeIfPresent(WaveformPalette.self, forKey: .waveformPalette) ?? d.waveformPalette
+        playerTheme = try c.decodeIfPresent(PlayerTheme.self, forKey: .playerTheme) ?? d.playerTheme
         categories = try c.decodeIfPresent([TrackCategory].self, forKey: .categories) ?? d.categories
         categoriesModified = try c.decodeIfPresent(Date.self, forKey: .categoriesModified)
         showCuePoints = try c.decodeIfPresent(Bool.self, forKey: .showCuePoints) ?? d.showCuePoints

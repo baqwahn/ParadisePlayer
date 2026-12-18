@@ -20,6 +20,8 @@ struct PitchFader: View {
     private var isZero: Bool { abs(value) < 0.05 }
 
     var body: some View {
+        // Farbschema lesen, damit die Canvas-Zeichnungen beim Wechsel neu gezeichnet werden
+        let _ = ThemeState.shared.theme
         GeometryReader { geo in
             let usable = max(1, geo.size.width - capWidth)
             let capX = capWidth / 2 + CGFloat((value + range) / (2 * range)) * usable

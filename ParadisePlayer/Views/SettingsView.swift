@@ -41,14 +41,30 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker(selection: $model.settings.playerTheme) {
+                        ForEach(PlayerTheme.allCases) { theme in
+                            ThemeRow(theme: theme).tag(theme)
+                        }
+                    } label: {
+                        HStack {
+                            Text(tr("Farbschema", "Color scheme"))
+                            Spacer()
+                            ThemeSwatches(theme: model.settings.playerTheme)
+                        }
+                    }
+                    #if os(iOS)
+                    .pickerStyle(.navigationLink)
+                    #else
+                    .pickerStyle(.inline)
+                    #endif
                     Picker(tr("Querformat", "Landscape"), selection: $model.settings.landscapeLayout) {
                         ForEach(LandscapeLayout.allCases) { Text($0.label).tag($0) }
                     }
                 } header: {
                     Text(tr("Ansicht", "Layout"))
                 } footer: {
-                    Text(tr("Nebeneinander: Liste links, Player rechts. Übereinander: Player oben, Liste darunter, auf dem iPhone wie hochkant mit Listenfenster.",
-                            "Side by side: list on the left, player on the right. Stacked: player on top, list below; on iPhone like portrait with the list in its own window."))
+                    Text(tr("Farbschema: färbt Hintergrund, Karten, Knöpfe und Akzente und wählt passende Wellenform-Farben (lassen sich unter Wellenform weiter ändern). Nebeneinander: Liste links, Player rechts. Übereinander: Player oben, Liste darunter, auf dem iPhone wie hochkant mit Listenfenster.",
+                            "Color scheme: colors background, cards, buttons and accents and picks matching waveform colors (still adjustable under Waveform). Side by side: list on the left, player on the right. Stacked: player on top, list below; on iPhone like portrait with the list in its own window."))
                 }
 
                 Section {
@@ -255,6 +271,24 @@ struct SettingsView: View {
                 } footer: {
                     Text(tr("Aussortierte Tracks landen im Unterordner „_Papierkorb“ deines Musikordners und können dort bis zum Leeren wiederhergestellt werden.", "Removed tracks go to the “_Trash” subfolder of your music folder and can be restored from there until you empty it."))
                 }
+
+                Section {
+                    Link(destination: AppInfo.guideURL) {
+                        HStack {
+                            Label(tr("Anleitung", "User guide"), systemImage: "book")
+                                .foregroundStyle(Theme.text)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    LabeledContent(tr("Version", "Version"), value: AppInfo.version)
+                } header: {
+                    Text(tr("Hilfe", "Help"))
+                } footer: {
+                    Text(tr("Die Anleitung beschreibt alle Funktionen mit Bildern und öffnet sich im Browser.", "The guide describes every feature with pictures and opens in your browser."))
+                }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
@@ -322,6 +356,42 @@ extension SettingsView {
             Text("20 s").tag(20)
             Text("30 s").tag(30)
         }
+    }
+}
+
+/// Vorschau eines Farbschemas: Hintergrund mit Knopf und Akzent.
+struct ThemeSwatches: View {
+    let theme: PlayerTheme
+    var body: some View {
+        let c = theme.colors
+        HStack(spacing: 4) {
+            Circle().fill(c.surfaceRaised).frame(width: 12, height: 12)
+                .overlay(Circle().strokeBorder(c.border, lineWidth: 1))
+            Circle().fill(c.playFill).frame(width: 14, height: 14)
+            Capsule().fill(c.accent).frame(width: 14, height: 5)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 22)
+        .background(Capsule().fill(c.background))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
+    }
+}
+
+/// Zeile in der Auswahl der Farbschemata.
+struct ThemeRow: View {
+    let theme: PlayerTheme
+    var body: some View {
+        HStack(spacing: 14) {
+            ThemeSwatches(theme: theme)
+                .frame(width: 64, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(theme.label)
+                Text(theme.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 

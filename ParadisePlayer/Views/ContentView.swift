@@ -297,6 +297,12 @@ struct ContentView: View {
             Button(tr("Ordner wählen", "Choose folder")) { showFolderPicker = true }
                 .buttonStyle(PillButtonStyle(tint: Theme.text, foreground: Theme.background))
                 .padding(.top, 8)
+            Link(destination: AppInfo.guideURL) {
+                Label(tr("Anleitung lesen", "Read the guide"), systemImage: "book")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .padding(.top, 4)
             Spacer()
             Rectangle()
                 .fill(Theme.neonGradient)

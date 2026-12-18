@@ -49,6 +49,8 @@ struct WaveformScrubber: View {
     private var isZoomed: Bool { effectiveZoom > 1.05 }
 
     var body: some View {
+        // Farbschema lesen, damit die Canvas-Zeichnungen beim Wechsel neu gezeichnet werden
+        let _ = ThemeState.shared.theme
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
@@ -365,8 +367,8 @@ struct WaveformScrubber: View {
                 else { outline.rest.addRect(bar(x, peak * maxHeight)) }
 
                 if hasBands, let low = wf.low, let midBand = wf.mid, let high = wf.high {
-                    // Gleichmäßige Verstärkung, Höhen nur leicht angehoben: zeigt die echten Verhältnisse
-                    let l = min(peak, maxIn(low, range) * 2.2) * maxHeight
+                    // Bass etwas zurückgenommen, damit er bei laut gemasterten Tracks nicht die ganze Höhe füllt
+                    let l = min(peak, maxIn(low, range) * Self.bassGain) * maxHeight
                     let m = min(peak, maxIn(midBand, range) * 2.2) * maxHeight
                     let h = min(peak, maxIn(high, range) * 2.8) * maxHeight
                     if played {
@@ -438,7 +440,7 @@ struct WaveformScrubber: View {
             xs.append(x)
             peak.append(p * maxHeight)
             // Gleiche Gewichtung wie in der Übersicht, begrenzt auf die Spitze
-            low.append(min(p, maxIn(detail.low, r) * 2.2) * maxHeight)
+            low.append(min(p, maxIn(detail.low, r) * Self.bassGain) * maxHeight)
             midBand.append(min(p, maxIn(detail.mid, r) * 2.2) * maxHeight)
             high.append(min(p, maxIn(detail.high, r) * 2.8) * maxHeight)
             if p >= 0.996 {
@@ -601,9 +603,16 @@ struct WaveformScrubber: View {
     }
 
     /// Senkrechte Linien mit Etikett für BEAT, BREAK, DROP und OUTRO im Ausschnitt.
+    /// Verstärkung des Bassbands in der Darstellung (Mitten 2,2, Höhen 2,8).
+    static let bassGain: CGFloat = 1.5
+
+    /// Abschnitts-Marker mit Beschriftung unten. Liegen Beschriftungen zu dicht, weichen sie
+    /// in eine zweite Reihe aus, dann auf Kürzel (BE, BR, DR, OU); passt gar nichts, bleibt nur die Linie.
     private func drawCues(in context: inout GraphicsContext, size: CGSize, start: Double, end: Double) {
         let span = max(0.0001, end - start)
-        for cue in cuePoints {
+        var rows: [[CGRect]] = [[], []]
+        let sorted = cuePoints.sorted { $0.time < $1.time }
+        for cue in sorted {
             let x = CGFloat((cue.time / duration - start) / span) * size.width
             guard x > -30, x < size.width + 30 else { continue }
             let color = Self.cueColor(cue.kind)
@@ -613,18 +622,47 @@ struct WaveformScrubber: View {
             line.addLine(to: CGPoint(x: x, y: size.height - 24))
             context.stroke(line, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
 
-            let text = context.resolve(
-                Text(cue.kind.label)
-                    .font(.system(size: 8, weight: .heavy))
-                    .tracking(0.5)
-                    .foregroundStyle(Theme.background)
-            )
-            let ts = text.measure(in: size)
-            let w = ts.width + 8, h = ts.height + 4
-            let boxX = min(max(2, x - w / 2), size.width - w - 2)
-            let box = CGRect(x: boxX, y: size.height - h - 8, width: w, height: h)
-            context.fill(Path(roundedRect: box, cornerRadius: h / 2), with: .color(color))
-            context.draw(text, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
+            func resolved(_ label: String) -> GraphicsContext.ResolvedText {
+                context.resolve(
+                    Text(label)
+                        .font(.system(size: 8, weight: .heavy))
+                        .tracking(0.5)
+                        .foregroundStyle(Theme.background)
+                )
+            }
+            let full = resolved(cue.kind.label)
+            let short = resolved(Self.shortLabel(cue.kind))
+
+            func box(for text: GraphicsContext.ResolvedText, row: Int) -> CGRect {
+                let ts = text.measure(in: size)
+                let w = ts.width + 8, h = ts.height + 4
+                let boxX = min(max(2, x - w / 2), size.width - w - 2)
+                return CGRect(x: boxX, y: size.height - h - 8 - CGFloat(row) * (h + 3), width: w, height: h)
+            }
+
+            var placed: (CGRect, GraphicsContext.ResolvedText, Int)?
+            search: for text in [full, short] {
+                for row in 0..<rows.count {
+                    let b = box(for: text, row: row)
+                    let padded = b.insetBy(dx: -2, dy: 0)
+                    if !rows[row].contains(where: { $0.intersects(padded) }) {
+                        placed = (b, text, row)
+                        break search
+                    }
+                }
+            }
+            guard let spot = placed else { continue }
+            rows[spot.2].append(spot.0)
+            context.fill(Path(roundedRect: spot.0, cornerRadius: spot.0.height / 2), with: .color(color))
+            context.draw(spot.1, at: CGPoint(x: spot.0.midX, y: spot.0.midY), anchor: .center)
+        }
+    }
+
+    static func shortLabel(_ kind: CuePoint.Kind) -> String {
+        let label = kind.label
+        switch label.count {
+        case ...3: return label
+        default: return String(label.prefix(2))
         }
     }
 

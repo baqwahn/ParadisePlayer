@@ -23,3 +23,21 @@ extension String {
         L10n.isGerman ? replacingOccurrences(of: ".", with: ",") : self
     }
 }
+
+
+/// Online-Anleitung und App-Version.
+nonisolated enum AppInfo {
+    /// Anleitung auf paradisehunter.de in der Sprache der App.
+    static var guideURL: URL {
+        URL(string: tr("https://paradisehunter.de/paradise-player-anleitung/",
+                       "https://paradisehunter.de/paradise-player-guide/"))!
+    }
+
+    /// z. B. "1.0 (12)"
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "–"
+        let build = info?["CFBundleVersion"] as? String ?? "–"
+        return "\(short) (\(build))"
+    }
+}

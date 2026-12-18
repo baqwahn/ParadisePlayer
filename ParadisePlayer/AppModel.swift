@@ -100,6 +100,11 @@ final class AppModel {
                 scheduleSync()
             }
             settings.save()
+            if oldValue.playerTheme != settings.playerTheme {
+                // Passende Wellenform-Farben vorschlagen (lassen sich danach frei ändern)
+                settings.waveformPalette = settings.playerTheme.suggestedPalette
+            }
+            if ThemeState.shared.theme != settings.playerTheme { ThemeState.shared.theme = settings.playerTheme }
             updateNormalization()
             engine.volume = Float(settings.volume)
             if settings.ratingStyle == .heart, filter == .rated { filter = .top }
@@ -117,6 +122,7 @@ final class AppModel {
 
     init() {
         engine.volume = Float(settings.volume)
+        ThemeState.shared.theme = settings.playerTheme
         store.onUserChange = { [weak self] in self?.scheduleSync() }
         engine.onTrackFinished = { [weak self] in
             guard let self, self.settings.autoPlayNext else { return }
