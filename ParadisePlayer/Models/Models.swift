@@ -376,6 +376,16 @@ nonisolated enum TrackFilter: String, CaseIterable, Identifiable, Sendable {
         style == .heart ? [.all, .unrated, .top] : allCases
     }
 
+    /// Symbol für schmale Ansichten (iPhone quer); nil = Text behalten (z. B. „4+“).
+    func symbol(for style: RatingStyle) -> String? {
+        switch self {
+        case .all: "music.note.list"
+        case .unrated: "sparkles"
+        case .rated: style == .heart ? "heart.fill" : "star.fill"
+        case .top: style == .heart ? "heart.fill" : nil
+        }
+    }
+
     func label(for style: RatingStyle) -> String {
         guard style == .heart else { return label }
         switch self {

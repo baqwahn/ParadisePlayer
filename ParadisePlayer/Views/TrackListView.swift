@@ -12,6 +12,8 @@ struct TrackListView: View {
     @State private var hoveredID: String?
     /// Track wurde direkt in der Liste angeklickt: Liste dann nicht verschieben.
     @State private var selectedInList: String?
+    /// iPhone quer: wenig Breite, Filter dann als Symbole statt Wörter.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         @Bindable var model = model
@@ -20,8 +22,15 @@ struct TrackListView: View {
 
             HStack(spacing: 10) {
                 Picker("Filter", selection: $model.filter) {
-                    ForEach(TrackFilter.cases(for: model.settings.ratingStyle)) {
-                        Text($0.label(for: model.settings.ratingStyle)).tag($0)
+                    ForEach(TrackFilter.cases(for: model.settings.ratingStyle)) { filter in
+                        let label = filter.label(for: model.settings.ratingStyle)
+                        if verticalSizeClass == .compact, let symbol = filter.symbol(for: model.settings.ratingStyle) {
+                            Image(systemName: symbol)
+                                .accessibilityLabel(Text(label))
+                                .tag(filter)
+                        } else {
+                            Text(label).tag(filter)
+                        }
                     }
                 }
                 .pickerStyle(.segmented)

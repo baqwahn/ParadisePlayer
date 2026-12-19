@@ -74,7 +74,8 @@ struct ContentView: View {
                             Rectangle()
                                 .fill(Theme.border)
                                 .frame(width: 1)
-                            FitToHeight { PlayerView(showEQ: $showEQ).padding(.bottom, 8) }
+                            // Auf dem iPhone nur mäßig verkleinern, der Rest wird scrollbar (Knöpfe bleiben gut treffbar)
+                            FitToHeight(minScale: 0.75) { PlayerView(showEQ: $showEQ).padding(.bottom, 8) }
                                 .frame(maxWidth: .infinity)
                         }
                     }
